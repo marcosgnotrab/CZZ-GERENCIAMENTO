@@ -1,14 +1,21 @@
+/* Paleta oficial Concretizze (identidade vigente), amostrada da logo oficial.
+   Fonte de cada cor e dos tons derivados: ../branding-cores-oficiais.md */
 :root {
-  --verde: #3f5a4c;
-  --verde-escuro: #2e4438;
-  --verde-claro: #e7efe9;
-  --dourado: #b08d3e;
-  --grafite: #33383b;
-  --cinza: #6b7280;
-  --borda: #d9dee2;
-  --fundo: #f7f8f7;
-  --vermelho: #b3261e;
-  --amarelo: #9a6b00;
+  --verde: #587060;          /* oficial: face dominante do cubo da logo */
+  --verde-medio: #839486;    /* oficial: segunda face do cubo */
+  --verde-escuro: #3f5145;   /* derivado do verde oficial (texto/títulos) */
+  --verde-claro: #e8ece7;    /* derivado: tint do verde (fundos/hover) */
+  --dourado: #b48d53;        /* oficial: nome CONCRETIZZE */
+  --dourado-escuro: #8c6e41; /* derivado do dourado (texto sobre fundo claro) */
+  --bege: #d4ccbb;           /* oficial: terceira face do cubo */
+  --bege-claro: #f1ede3;     /* derivado: tint do bege (fundos) */
+  --grafite: #2b2b28;        /* derivado do preto da tagline */
+  --cinza: #6e6a61;          /* derivado quente (texto secundário) */
+  --borda: #ddd8cc;          /* derivada do bege */
+  --fundo: #f7f5f0;          /* off-white quente derivado do bege */
+  --vermelho: #a83c2a;       /* terracota harmonizado: alerta/atraso */
+  --alerta-fundo: #faedea;
+  --alerta-borda: #efc4bb;
 }
 * { box-sizing: border-box; }
 body {
@@ -32,9 +39,9 @@ h3 { color: var(--verde-escuro); margin: 26px 0 10px; font-size: 16px;
      border-bottom: 2px solid var(--dourado); padding-bottom: 4px; }
 .muted { color: var(--cinza); }
 .center { text-align: center; }
-.warn { color: var(--amarelo); background: #fff8e1; border: 1px solid #f0d48a;
+.warn { color: var(--dourado-escuro); background: #fbf6ea; border: 1px solid #e3d3ac;
         border-radius: 6px; padding: 8px 12px; font-size: 14px; }
-.error { color: var(--vermelho); background: #fdecea; border: 1px solid #f3b8b3;
+.error { color: var(--vermelho); background: var(--alerta-fundo); border: 1px solid var(--alerta-borda);
          border-radius: 6px; padding: 10px 14px; }
 
 /* Importação */
@@ -54,7 +61,7 @@ h3 { color: var(--verde-escuro); margin: 26px 0 10px; font-size: 16px;
 }
 .btn-secondary:hover { background: var(--verde-claro); }
 .privacy {
-  background: #eaf2fb; border: 1px solid #bcd4f2; border-radius: 8px;
+  background: #edf1ec; border: 1px solid #c4cfc2; border-radius: 8px;
   padding: 10px 14px; font-size: 14px; margin-top: 16px;
 }
 
@@ -77,7 +84,7 @@ h3 { color: var(--verde-escuro); margin: 26px 0 10px; font-size: 16px;
 /* Painel */
 .panel-head h2 { margin: 8px 0 2px; }
 .seal { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; vertical-align: middle; }
-.seal-warn { background: #fdecea; color: var(--vermelho); border: 1px solid #f3b8b3; }
+.seal-warn { background: var(--alerta-fundo); color: var(--vermelho); border: 1px solid var(--alerta-borda); }
 .seal-ok { background: var(--verde-claro); color: var(--verde-escuro); border: 1px solid var(--verde); }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-top: 14px; }
 .card {
@@ -98,7 +105,7 @@ h3 { color: var(--verde-escuro); margin: 26px 0 10px; font-size: 16px;
 .status-card span { font-size: 13px; color: var(--cinza); }
 .status-card:hover { border-color: var(--verde); }
 .st-done strong { color: var(--verde); }
-.st-run strong { color: #1565c0; }
+.st-run strong { color: var(--dourado-escuro); }
 .st-late strong { color: var(--vermelho); }
 .st-future strong { color: var(--cinza); }
 .st-mile strong { color: var(--dourado); }
@@ -106,26 +113,26 @@ h3 { color: var(--verde-escuro); margin: 26px 0 10px; font-size: 16px;
 
 /* Curva S */
 .curve { width: 100%; height: auto; background: #fff; border: 1px solid var(--borda); border-radius: 10px; }
-.curve .grid { stroke: #e5e9ec; stroke-width: 1; }
+.curve .grid { stroke: #e9e6de; stroke-width: 1; }
 .curve .axis { font-size: 12px; fill: var(--cinza); }
 .curve .line-planned { stroke: var(--dourado); stroke-width: 2.5; }
 .curve .line-realized { stroke: var(--verde); stroke-width: 2.5; }
 .curve .line-trend { stroke: var(--verde); stroke-width: 2; stroke-dasharray: 6 5; }
-.curve .line-status { stroke: #b0bec5; stroke-width: 1.5; stroke-dasharray: 4 4; }
+.curve .line-status { stroke: #b9b2a4; stroke-width: 1.5; stroke-dasharray: 4 4; }
 .curve .dot-realized { fill: var(--verde); }
 .legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13px; color: var(--cinza); margin-top: 8px; }
 .legend .sw { display: inline-block; width: 22px; height: 4px; vertical-align: middle; margin-right: 6px; border-radius: 2px; }
 .legend .planned { background: var(--dourado); }
 .legend .realized { background: var(--verde); }
 .legend .trend { background: repeating-linear-gradient(90deg, var(--verde) 0 5px, transparent 5px 9px); }
-.legend .bar-rest { background: #c9d6ce; }
-.legend .baseline { background: #9aa5ad; }
-.legend .status-line { background: repeating-linear-gradient(90deg, #b0bec5 0 4px, transparent 4px 8px); }
+.legend .bar-rest { background: #dce1da; }
+.legend .baseline { background: #a79b84; }
+.legend .status-line { background: repeating-linear-gradient(90deg, #b9b2a4 0 4px, transparent 4px 8px); }
 
 /* Gantt */
 .gantt { background: #fff; border: 1px solid var(--borda); border-radius: 10px; padding: 14px 16px; }
 .gantt-row, .gantt-months { display: flex; align-items: center; gap: 14px; }
-.gantt-row { padding: 8px 0; border-top: 1px solid #eef1f3; }
+.gantt-row { padding: 8px 0; border-top: 1px solid #efece4; }
 .gantt-label { flex: 0 0 260px; display: flex; flex-direction: column; }
 .gantt-label strong { color: var(--verde-escuro); }
 .gantt-label span { font-size: 12.5px; color: var(--cinza); }
@@ -133,17 +140,17 @@ h3 { color: var(--verde-escuro); margin: 26px 0 10px; font-size: 16px;
 .gantt-track.months { height: 18px; }
 .gantt-month { position: absolute; font-size: 11.5px; color: var(--cinza); transform: translateX(-50%); white-space: nowrap; }
 .gantt-bar {
-  position: absolute; top: 4px; height: 16px; background: #c9d6ce;
+  position: absolute; top: 4px; height: 16px; background: #dce1da;
   border-radius: 4px; overflow: hidden; min-width: 3px;
 }
 .gantt-fill { height: 100%; background: var(--verde); }
 .gantt-baseline {
-  position: absolute; top: 23px; height: 5px; background: #9aa5ad;
+  position: absolute; top: 23px; height: 5px; background: #a79b84;
   border-radius: 3px; min-width: 3px;
 }
 .gantt-status {
   position: absolute; top: 0; bottom: 0; width: 0;
-  border-left: 2px dashed #b0bec5;
+  border-left: 2px dashed #b9b2a4;
 }
 
 /* Cronograma */
@@ -155,12 +162,12 @@ table.schedule th {
   background: var(--verde); color: #fff; text-align: left;
   padding: 10px 8px; font-size: 12.5px; letter-spacing: .03em; white-space: nowrap;
 }
-table.schedule td { padding: 8px; border-top: 1px solid #eef1f3; white-space: nowrap; }
+table.schedule td { padding: 8px; border-top: 1px solid #efece4; white-space: nowrap; }
 table.schedule tbody tr { cursor: pointer; }
 table.schedule tbody tr:hover { background: var(--verde-claro); }
 table.schedule .num, table.schedule th.num { text-align: right; }
-.row-summary td { font-weight: 700; background: #f2f5f3; }
-.row-late td { background: #fdf3f2; }
+.row-summary td { font-weight: 700; background: var(--bege-claro); }
+.row-late td { background: var(--alerta-fundo); }
 .col-eap { color: var(--cinza); font-variant-numeric: tabular-nums; }
 .toggle {
   background: none; border: 0; cursor: pointer; font-size: 13px;
@@ -170,12 +177,12 @@ table.schedule .num, table.schedule th.num { text-align: right; }
 .mile { color: var(--dourado); }
 .badge {
   font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px;
-  background: #eceff1; color: var(--grafite);
+  background: #efebe2; color: var(--grafite);
 }
 .badge.st-finalizada { background: var(--verde-claro); color: var(--verde-escuro); }
-.badge.st-em-execucao { background: #e3f0fb; color: #1565c0; }
-.badge.is-late { background: #fdecea; color: var(--vermelho); }
-.badge.st-marco { background: #f7eed3; color: var(--amarelo); }
+.badge.st-em-execucao { background: #f3ede0; color: var(--dourado-escuro); }
+.badge.is-late { background: var(--alerta-fundo); color: var(--vermelho); }
+.badge.st-marco { background: #f7efdf; color: var(--dourado-escuro); }
 .detail {
   background: #fff; border: 1px solid var(--borda); border-left: 4px solid var(--dourado);
   border-radius: 10px; padding: 14px 18px; margin-top: 14px;
