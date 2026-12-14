@@ -559,6 +559,18 @@ function parseScheduleFile(text, fileName) {
   throw new Error('Formato não reconhecido. Envie um XML do MS Project, XML do Primavera P6 ou XER do P6.');
 }
 
+/* Arquivos .mpp (MS Project nativo) ainda não têm parser no navegador.
+ * Em vez do erro genérico, o app orienta a salvar como XML no Project —
+ * a conversão preserva tarefas, predecessoras e a linha de base. */
+var MPP_MESSAGE = 'Arquivos .mpp (MS Project nativo) ainda não são lidos direto aqui. ' +
+  'No Microsoft Project, use Arquivo → Salvar como → XML (*.xml) e importe o XML — ' +
+  'a conversão preserva tarefas, predecessoras e a linha de base. ' +
+  'Se preferir, a Alia converte o .mpp para você.';
+
+function mppGuidanceFor(fileName) {
+  return /\.mpp$/i.test(fileName || '') ? MPP_MESSAGE : null;
+}
+
 /* ============================ Cálculos (spec Fase A) ============================ */
 
 /* % previsto de uma atividade na data, pela baseline, linear em dias úteis.
@@ -1193,6 +1205,8 @@ function initApp() {
 
   function loadFile(file) {
     if (!file) return;
+    var mppMsg = mppGuidanceFor(file.name);
+    if (mppMsg) { showError(mppMsg); return; }
     showError('');
     var reader = new FileReader();
     reader.onload = function () {
@@ -1291,6 +1305,8 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     parseXML: parseXML,
     parseScheduleFile: parseScheduleFile,
+    mppGuidanceFor: mppGuidanceFor,
+    MPP_MESSAGE: MPP_MESSAGE,
     parseMSProjectXML: parseMSProjectXML,
     parseP6XML: parseP6XML,
     parseXER: parseXER,
