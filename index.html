@@ -16,20 +16,28 @@
 </header>
 
 <main>
-  <!-- Tela de importação -->
+  <!-- Tela inicial em 2 etapas -->
   <section id="import-screen">
-    <div id="drop-zone" class="drop-zone" role="button" tabindex="0"
-         aria-label="Escolher arquivo de cronograma">
-      <h2>Testar cronograma</h2>
-      <p>Veja como o cronograma fica no Painel: XML do MS Project, XML do
-         Primavera P6 ou XER do P6.</p>
-      <p class="muted">.mpp: salve como XML no Project antes de importar.</p>
-      <button type="button" id="btn-choose" class="btn-primary">Escolher XML ou XER</button>
-      <p class="muted">ou arraste o arquivo para cá</p>
-      <input type="file" id="file-input" accept=".xml,.xer,.mpp" hidden>
+    <!-- Etapa 1 — Dados do projeto (formulário renderizado pelo app.js) -->
+    <div id="step-projeto"></div>
+
+    <!-- Etapa 2 — Importação do cronograma -->
+    <div id="step-import" hidden>
+      <p class="back-row"><button type="button" id="btn-back" class="btn-secondary">← Voltar aos dados do projeto</button></p>
+      <div id="drop-zone" class="drop-zone" role="button" tabindex="0"
+           aria-label="Escolher arquivo de cronograma">
+        <p class="step-tag">Etapa 2 de 2 · Importar cronograma</p>
+        <h2>Testar cronograma</h2>
+        <p>Veja como o cronograma fica no Painel: XML do MS Project, XML do
+           Primavera P6 ou XER do P6.</p>
+        <p class="muted">.mpp: salve como XML no Project antes de importar.</p>
+        <button type="button" id="btn-choose" class="btn-primary">Escolher XML ou XER</button>
+        <p class="muted">ou arraste o arquivo para cá</p>
+        <input type="file" id="file-input" accept=".xml,.xer,.mpp" hidden>
+      </div>
+      <p class="privacy">🔒 Seu arquivo é lido só no seu navegador e não é enviado nem
+        salvo em lugar nenhum. Ao fechar ou recarregar a aba, tudo some.</p>
     </div>
-    <p class="privacy">🔒 Seu arquivo é lido só no seu navegador e não é enviado nem
-      salvo em lugar nenhum. Ao fechar ou recarregar a aba, tudo some.</p>
     <p id="import-error" class="error" hidden></p>
   </section>
 
@@ -43,6 +51,8 @@
         <input type="date" id="contractual-date">
       </label>
       <button type="button" id="btn-other" class="btn-secondary">Escolher outro arquivo</button>
+      <button type="button" id="btn-projeto" class="btn-secondary"
+        title="Edita os dados do projeto (Etapa 1) sem perder os lançamentos">Dados do projeto</button>
       <button type="button" id="btn-export" class="btn-secondary"
         title="Baixa um JSON com todos os lançamentos da Fase B deste projeto">Exportar lançamentos</button>
       <button type="button" id="btn-import" class="btn-secondary"

@@ -26,6 +26,15 @@
  *  - lançamentos semanais (pendências, ações, efetivo, clima, econômico,
  *    pontos de atenção, fotos, recursos) salvos no navegador (localStorage)
  *    e exportáveis/importáveis em JSON — nada sai da máquina.
+ *
+ * Etapa 1 — Dados do projeto (correção de fluxo, 14/12/2026): a entrada de
+ * dados começa num formulário preenchido pelo usuário (PROJETO, CONTRATO Nº,
+ * OBRA, INÍCIO DA OBRA, TÉRMINO DA OBRA, DATA — sem os campos Semana e
+ * Intervalo da Semana da aba Entrada do modelo; o nº da semana é cálculo
+ * interno). A importação do cronograma é a Etapa 2. Os dados do formulário
+ * ficam nos lançamentos (entries.projeto) e prevalecem no cabeçalho da
+ * One Page: TÉRMINO DA OBRA pré-preenche a data contratual e DATA é o
+ * valor inicial da data de status (ver loadFile/initApp).
  */
 'use strict';
 
@@ -1128,10 +1137,89 @@ function disciplineRows(model, metrics, reprog) {
   return { rows: rows, reprogStatus: reprogStatus };
 }
 
+/* ==================== Dados do projeto (Etapa 1) ====================
+ * Formulário inicial, preenchido pelo usuário ANTES da importação
+ * (Etapa 2). Campos fiéis à aba Entrada do Relatório Semanal, SOMENTE
+ * estes 6 — SEMANA e INTERVALO DA SEMANA ficaram de fora por decisão do
+ * Marcos (não são relevantes e podem atrapalhar); o nº da semana segue
+ * como cálculo interno (weekNumberAt), nunca como campo.
+ * Os valores vivem nos lançamentos do projeto (entries.projeto), com o
+ * mesmo mecanismo de persistência (localStorage + exportar/importar
+ * JSON), e alimentam o cabeçalho da One Page / relatório impresso. */
+var PROJETO_FIELDS = [
+  { key: 'projeto', label: 'PROJETO', type: 'text' },
+  { key: 'contratoNumero', label: 'CONTRATO Nº', type: 'text' },
+  { key: 'obra', label: 'OBRA', type: 'text' },
+  { key: 'inicioObra', label: 'INÍCIO DA OBRA', type: 'date' },
+  { key: 'terminoObra', label: 'TÉRMINO DA OBRA', type: 'date' },
+  { key: 'dataRelatorio', label: 'DATA', type: 'date' }
+];
+function emptyProjeto() {
+  return { projeto: '', contratoNumero: '', obra: '',
+    inicioObra: '', terminoObra: '', dataRelatorio: '' };
+}
+function normalizeProjeto(p) {
+  var base = emptyProjeto();
+  if (!p || typeof p !== 'object') return base;
+  PROJETO_FIELDS.forEach(function (f) {
+    if (p[f.key] !== undefined && p[f.key] !== null) base[f.key] = String(p[f.key]);
+  });
+  return base;
+}
+function projetoHasValues(p) {
+  if (!p) return false;
+  return PROJETO_FIELDS.some(function (f) {
+    return String(p[f.key] || '').trim() !== '';
+  });
+}
+/* Formulário da Etapa 1: rótulos à esquerda e campos à direita, no
+ * espírito da aba Entrada do modelo, mas na paleta oficial Concretizze
+ * (style.css). Datas como 'AAAA-MM-DD' (valor de input type=date). */
+function renderProjectForm(projeto, editing) {
+  var p = normalizeProjeto(projeto);
+  var rows = PROJETO_FIELDS.map(function (f) {
+    return '<div class="pj-row"><label for="pj-' + f.key + '">' + f.label + '</label>' +
+      '<input type="' + f.type + '" id="pj-' + f.key + '" data-projeto="' + f.key +
+      '" value="' + esc(p[f.key]) + '"></div>';
+  }).join('');
+  return '<div class="pj-form">' +
+    '<p class="step-tag">Etapa 1 de 2 · Dados do projeto</p>' +
+    '<h2>Dados do projeto</h2>' +
+    '<p class="muted">' + (editing
+      ? 'Editando os dados do projeto. Ao salvar, eles voltam a valer no ' +
+        'cabeçalho da One Page e do relatório impresso.'
+      : 'Preencha os dados do projeto. Na etapa seguinte, você importa o ' +
+        'cronograma (XML ou XER).') + '</p>' +
+    rows +
+    '<div class="pj-actions"><span></span>' +
+    '<button type="button" id="btn-continue" class="btn-primary">' +
+    (editing ? 'Salvar e voltar' : 'Continuar') + '</button></div>' +
+    '</div>';
+}
+
+/* Rascunho da Etapa 1: enquanto o projeto ainda não foi importado (não há
+ * chave de lançamentos), o formulário fica guardado neste navegador. */
+var PROJETO_DRAFT_KEY = 'czz-gestao:projeto-form:draft';
+function loadProjetoDraft() {
+  try {
+    if (typeof localStorage === 'undefined') return emptyProjeto();
+    var raw = localStorage.getItem(PROJETO_DRAFT_KEY);
+    return raw ? normalizeProjeto(JSON.parse(raw)) : emptyProjeto();
+  } catch (err) { return emptyProjeto(); }
+}
+function saveProjetoDraft(p) {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(PROJETO_DRAFT_KEY, JSON.stringify(normalizeProjeto(p)));
+    }
+  } catch (err) { /* sem persistência: mantém em memória */ }
+}
+
 /* ==================== Lançamentos semanais (Fase B) ====================
  * O que não vem do cronograma importado é lançado no app e fica salvo no
  * navegador (localStorage), por projeto. Exportação/importação em JSON.
- * Estrutura: { v, meta, economico, rev, weeks{ 'AAAA-MM-DD': {...} },
+ * Estrutura: { v, projeto{6 campos da Etapa 1}, meta, economico, rev,
+ *   weeks{ 'AAAA-MM-DD': {...} },
  *   pendencias[], acoes[], desvios{uid}, riscos{uid}, marcosTendencia{uid},
  *   recursos{uid}, reprog{finishDate, points{}}, subcontratadas[], fotos[] }
  */
@@ -1172,6 +1260,7 @@ function emptyWeek() {
 function emptyEntries() {
   return {
     v: 1,
+    projeto: emptyProjeto(),
     meta: { contrato: '', contratada: '', etapa: '', responsavel: '' },
     economico: { plan: null, real: null, capexOrcado: null, capexForecast: null },
     rev: 0, weeks: {}, pendencias: [], acoes: [], desvios: {}, riscos: {},
@@ -1183,6 +1272,7 @@ function emptyEntries() {
 function normalizeEntries(e) {
   var base = emptyEntries();
   if (!e || typeof e !== 'object') return base;
+  base.projeto = normalizeProjeto(e.projeto);
   base.meta = Object.assign(base.meta, e.meta || {});
   base.economico = Object.assign(base.economico, e.economico || {});
   base.rev = e.rev || 0;
@@ -1738,13 +1828,21 @@ function renderOnePage(model, metrics, entries) {
   var diasConcl = refEnd ? Math.round((toDay(refEnd) - toDay(m.statusDate)) / DAY_MS) : null;
 
   var h = '<div class="onepage">';
-  // Bloco 1 — Cabeçalho
-  h += '<section class="op-head"><div><h2>' + esc(model.name) + '</h2>' +
+  // Bloco 1 — Cabeçalho (dados da Etapa 1 prevalecem sobre os do arquivo)
+  var pj = normalizeProjeto(e.projeto);
+  var contratoTxt = pj.contratoNumero || e.meta.contrato;
+  h += '<section class="op-head"><div><h2>' + esc(pj.projeto || model.name) + '</h2>' +
     '<p class="muted">' +
-    (e.meta.contrato ? 'Contrato ' + esc(e.meta.contrato) + ' · ' : '') +
+    (contratoTxt ? 'Contrato ' + esc(contratoTxt) + ' · ' : '') +
+    (pj.obra ? 'Obra: ' + esc(pj.obra) + ' · ' : '') +
     (e.meta.contratada ? 'Contratada: ' + esc(e.meta.contratada) + ' · ' : '') +
     (e.meta.etapa ? 'Etapa: ' + esc(e.meta.etapa) + ' · ' : '') +
     'Semana ' + (weekNo || '—') + ' (' + fmtDate(win.start) + ' a ' + fmtDate(addDays(win.start, 6)) + ')' +
+    '</p>' +
+    '<p class="muted">' +
+    'Início da obra: ' + fmtDate(isoToDate(pj.inicioObra) || m.inicioProjeto) +
+    ' · Término da obra: ' + fmtDate(isoToDate(pj.terminoObra) || m.contractualDate) +
+    ' · Data: ' + fmtDate(m.statusDate) +
     ' · Atualizado em ' + fmtDate(new Date()) + '</p></div>' +
     (pfm !== null
       ? '<div class="op-pfm"><span class="pfm-note pfm-' + pfm + '">' + pfm + '</span>' +
@@ -2299,6 +2397,7 @@ function initApp() {
     statusDate: null, contractualDate: null,
     tab: 'onepage',
     entries: null, projectKey: '',
+    projetoForm: loadProjetoDraft(), editingProjeto: false,
     devFilter: 'atrasadas', editorOpen: false,
     view: { search: '', statusFilter: 'todas', maxLevel: 0, collapsed: new Set(), qCollapsed: new Set() },
     detailUid: null
@@ -2329,6 +2428,55 @@ function initApp() {
   function currentWeek() {
     return getWeek(state.entries, weekKeyOf(state.statusDate));
   }
+
+  /* -------- Etapa 1 (Dados do projeto) × Etapa 2 (importação) -------- */
+  function fillForm() {
+    el('step-projeto').innerHTML =
+      renderProjectForm(state.projetoForm, state.editingProjeto);
+  }
+  function showStep(n) {
+    el('step-projeto').hidden = n !== 1;
+    el('step-import').hidden = n !== 2;
+    if (n === 1) fillForm();
+  }
+  function readForm() {
+    var p = emptyProjeto();
+    PROJETO_FIELDS.forEach(function (f) {
+      var input = el('pj-' + f.key);
+      p[f.key] = input ? String(input.value || '').trim() : '';
+    });
+    return p;
+  }
+  function onContinue() {
+    state.projetoForm = readForm();
+    if (state.editingProjeto && state.model && state.entries) {
+      // Edição posterior (botão "Dados do projeto"): salva nos lançamentos
+      // e reaplica a precedência das datas sobre a barra superior.
+      state.entries.projeto = normalizeProjeto(state.projetoForm);
+      var pj = state.entries.projeto;
+      if (pj.terminoObra && isoToDate(pj.terminoObra)) {
+        state.contractualDate = isoToDate(pj.terminoObra);
+        el('contractual-date').value = pj.terminoObra;
+      }
+      if (pj.dataRelatorio && isoToDate(pj.dataRelatorio)) {
+        state.statusDate = isoToDate(pj.dataRelatorio);
+        el('status-date').value = pj.dataRelatorio;
+      }
+      saveEntries(state.projectKey, state.entries);
+      state.editingProjeto = false;
+      importScreen.hidden = true;
+      appScreen.hidden = false;
+      recompute();
+      return;
+    }
+    saveProjetoDraft(state.projetoForm);
+    showStep(2);
+  }
+  importScreen.addEventListener('click', function (ev) {
+    var id = ev.target && ev.target.id;
+    if (id === 'btn-continue') onContinue();
+    else if (id === 'btn-back') showStep(1);
+  });
 
   function recompute() {
     state.metrics = computeMetrics(state.model, {
@@ -2596,16 +2744,34 @@ function initApp() {
         var text = decodeFileText(reader.result);
         var model = parseScheduleFile(text, file.name);
         state.model = model;
-        state.statusDate = model.statusDate || new Date();
-        // Contratual pré-preenchida com a data final do projeto importado;
-        // a partir daqui só muda se o usuário editar o campo.
-        state.contractualDate = defaultContractualDate(model);
         state.view = { search: '', statusFilter: 'todas', maxLevel: 0, collapsed: new Set(), qCollapsed: new Set() };
         state.detailUid = null;
         state.devFilter = 'atrasadas';
-        // Lançamentos da Fase B (localStorage, por projeto) — aba inicial: One Page
+        // Lançamentos (localStorage, por projeto) — aba inicial: One Page
         state.projectKey = projectKeyOf(model);
         state.entries = loadEntries(state.projectKey);
+        // Etapa 1 (Dados do projeto) prevalece sobre os dados do arquivo:
+        // o que o usuário preencheu no formulário é gravado nos lançamentos
+        // deste projeto; se o formulário estiver vazio e o projeto já tiver
+        // dados salvos, eles voltam a preencher o formulário.
+        var formPj = normalizeProjeto(state.projetoForm);
+        if (projetoHasValues(formPj)) {
+          state.entries.projeto = formPj;
+          saveEntries(state.projectKey, state.entries);
+        } else if (projetoHasValues(state.entries.projeto)) {
+          state.projetoForm = normalizeProjeto(state.entries.projeto);
+        }
+        var pjNow = state.entries.projeto;
+        // DATA do formulário é o valor inicial da data de status; vazia,
+        // vale a StatusDate do arquivo (comportamento anterior).
+        state.statusDate = (pjNow.dataRelatorio && isoToDate(pjNow.dataRelatorio)) ||
+          model.statusDate || new Date();
+        // TÉRMINO DA OBRA do formulário pré-preenche a data contratual;
+        // vazio, vale a regra da data final do projeto importado
+        // (defaultContractualDate). Depois, só muda por edição do usuário.
+        state.contractualDate = (pjNow.terminoObra && isoToDate(pjNow.terminoObra)) ||
+          defaultContractualDate(model);
+        state.editingProjeto = false;
         state.tab = 'onepage';
         el('status-date').value = toInputDate(state.statusDate);
         el('contractual-date').value = toInputDate(state.contractualDate);
@@ -2646,9 +2812,28 @@ function initApp() {
 
   el('btn-other').addEventListener('click', function () {
     state.model = null; state.metrics = null; state.entries = null;
+    state.editingProjeto = false;
     appScreen.hidden = true;
     importScreen.hidden = false;
     showError('');
+    showStep(1);
+  });
+  el('btn-projeto').addEventListener('click', function () {
+    if (!state.entries) return;
+    state.editingProjeto = true;
+    state.projetoForm = normalizeProjeto(state.entries.projeto);
+    // O formulário reflete o estado atual da barra superior: se o usuário
+    // ajustou as datas depois da importação, é esse valor que aparece —
+    // salvar o formulário nunca reverte um ajuste manual das datas.
+    if (state.contractualDate) {
+      state.projetoForm.terminoObra = toInputDate(state.contractualDate);
+    }
+    if (state.statusDate) {
+      state.projetoForm.dataRelatorio = toInputDate(state.statusDate);
+    }
+    appScreen.hidden = true;
+    importScreen.hidden = false;
+    showStep(1);
   });
   el('status-date').addEventListener('change', function (e) {
     state.statusDate = fromInputDate(e.target.value) || state.statusDate;
@@ -2679,6 +2864,9 @@ function initApp() {
     });
     render();
   });
+
+  // Tela inicial: Etapa 1 (Dados do projeto); a importação é a Etapa 2.
+  showStep(1);
 }
 
 if (typeof document !== 'undefined') {
@@ -2721,6 +2909,12 @@ if (typeof module !== 'undefined' && module.exports) {
     disciplineRows: disciplineRows,
     emptyEntries: emptyEntries,
     normalizeEntries: normalizeEntries,
+    /* Etapa 1 — Dados do projeto */
+    PROJETO_FIELDS: PROJETO_FIELDS,
+    emptyProjeto: emptyProjeto,
+    normalizeProjeto: normalizeProjeto,
+    projetoHasValues: projetoHasValues,
+    renderProjectForm: renderProjectForm,
     getWeek: getWeek,
     efetivoTotals: efetivoTotals,
     weekNumberAt: weekNumberAt,

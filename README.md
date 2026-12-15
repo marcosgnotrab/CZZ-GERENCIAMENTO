@@ -10,11 +10,23 @@ com as fórmulas fechadas na spec da Fase A (14/12/2026). Status do projeto: **p
 - **Publicado:** https://marcosgnotrab.github.io/czz-gestao/ (GitHub Pages, repositório
   público `marcosgnotrab/czz-gestao`). O cronograma importado **nunca sai do navegador**;
   os lançamentos da Fase B ficam no navegador de quem usa (ver abaixo).
-- **Uso:** clique em "Escolher XML ou XER" (ou arraste o arquivo). O arquivo é lido
+- **Uso:** a entrada de dados tem **2 etapas**. Na **Etapa 1 — Dados do projeto**, o
+  usuário preenche o formulário (PROJETO, CONTRATO Nº, OBRA, INÍCIO DA OBRA,
+  TÉRMINO DA OBRA e DATA — os campos da aba Entrada do Relatório Semanal, **sem**
+  Semana e Intervalo da Semana, que são cálculo interno). Na **Etapa 2**, importa o
+  cronograma em "Escolher XML ou XER" (ou arrastando o arquivo). O arquivo é lido
   **só no navegador** — nada é enviado nem salvo; fechar a aba apaga tudo.
+  Os dados da Etapa 1 ficam salvos nos lançamentos do projeto e **prevalecem** no
+  cabeçalho da One Page e do relatório impresso: o PROJETO substitui o nome do
+  projeto do arquivo (que continua visível no Painel como referência técnica),
+  o **TÉRMINO DA OBRA** pré-preenche a **data contratual** (a regra da data final
+  do projeto importado só vale se o campo estiver vazio) e a **DATA** é o valor
+  inicial da **data de status** (vazia, vale a StatusDate do arquivo). O botão
+  **Dados do projeto**, na barra superior, reabre o formulário para editar sem
+  perder os lançamentos — ao abrir, as datas do formulário refletem os valores
+  atuais da barra superior, então salvar nunca reverte um ajuste manual.
   Depois de importar, ajuste **data de status** e **data contratual** na barra superior —
-  a contratual já vem preenchida com a **data final do projeto importado** (ver método abaixo)
-  e continua editável;
+  a contratual já vem preenchida (ver método abaixo) e continua editável;
   os cards de status levam à aba Cronograma já filtrada; clicar numa atividade abre o detalhe
   (datas, avanço, predecessoras/sucessoras).
 
@@ -117,7 +129,9 @@ sálvia, tendência = verde tracejado.
   **data contratual** for informada (início do projeto → contratual).
 - **Tendência de entrega:** dias úteis restantes do baseline ÷ aderência, somados à data
   de status (arredonda para cima). É tendência, nunca data contratual.
-- **Data contratual (término):** ao importar, é preenchida com a **data final do projeto
+- **Data contratual (término):** se o usuário preencheu o **TÉRMINO DA OBRA** na
+  Etapa 1, é ele que pré-preenche a contratual. Sem ele, ao importar ela é preenchida
+  com a **data final do projeto
   importado**, nesta ordem: (1) término da tarefa-raiz/projeto, quando o formato a expõe
   (MS Project: tarefa de nível 0); (2) maior término da **linha de base**, quando houver
   baseline; (3) maior término planejado das atividades. O preenchimento é só na
@@ -177,14 +191,23 @@ recursos importados e o **caso numérico real da instância Z8/CANOPUS** (aba DA
 status 14/08/2026: previsto acum. 41,13% × realizado 29,0% × reprogramado digitado
 29,0% → 37% → 45% → 53,11%…; desvio P0 −12,13 p.p., aderência 70,5%).
 
+`node test/test-etapa1.js` — Etapa 1 · Dados do projeto (42 verificações): o
+formulário tem exatamente os 6 campos do print (na ordem, 3 deles de data) e
+nenhum campo Semana/Intervalo; com o formulário preenchido (stub de DOM), a
+importação da validação mostra projeto/contrato/obra/datas no cabeçalho da
+One Page, a contratual vira o TÉRMINO do formulário (2026-11-13, não o do
+arquivo) e a data de status vira a DATA do formulário (2026-08-18); com o
+formulário vazio, valem as regras do arquivo (contratual 26/03/2027, status
+22/01/2027); o round-trip de exportar/importar JSON preserva os 6 campos.
+
 ## Arquivos
 
-- `index.html` — página (importação + 8 abas)
+- `index.html` — página (Etapa 1 + Etapa 2 de importação + 8 abas)
 - `style.css` — identidade Concretizze (verde do cubo, dourado, grafite)
 - `app.js` — parsers, cálculos e renderização (sem dependências)
 - Logo oficial horizontal de fundo branco embutida no `index.html` como data URI
   (versão otimizada de `logo-concretizze.png`, que fica só na cópia local)
-- `test/` — testes de aceite das Fases A e B + exemplos sintéticos P6/XER
+- `test/` — testes de aceite das Fases A e B, da Etapa 1 + exemplos sintéticos P6/XER
 
 ## Próximas fases (plano consolidado)
 

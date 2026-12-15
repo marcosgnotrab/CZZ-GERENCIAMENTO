@@ -65,6 +65,39 @@ h3 { color: var(--verde-escuro); margin: 26px 0 10px; font-size: 16px;
   padding: 10px 14px; font-size: 14px; margin-top: 16px;
 }
 
+/* Etapa 1 — Dados do projeto (formulário inicial) */
+.step-tag {
+  display: inline-block; margin: 0; font-size: 12px; font-weight: 700;
+  letter-spacing: .06em; text-transform: uppercase; color: var(--dourado-escuro);
+}
+.pj-form {
+  background: #fff; border: 1px solid var(--borda); border-radius: 12px;
+  padding: 26px 28px; margin-top: 18px;
+}
+.pj-form h2 { margin: 6px 0 4px; }
+.pj-row {
+  display: grid; grid-template-columns: 190px 1fr; gap: 6px 16px;
+  align-items: center; margin-top: 14px;
+}
+.pj-row label {
+  text-align: right; font-size: 13.5px; font-weight: 700;
+  letter-spacing: .04em; color: var(--verde-escuro);
+}
+.pj-row input {
+  font: inherit; width: 100%; padding: 9px 11px;
+  border: 1px solid var(--borda); border-radius: 6px; background: #fff;
+}
+.pj-row input:focus { outline: 2px solid var(--verde-claro); border-color: var(--verde); }
+.pj-actions {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-top: 24px;
+}
+.back-row { margin: 18px 0 0; }
+@media (max-width: 720px) {
+  .pj-row { grid-template-columns: 1fr; }
+  .pj-row label { text-align: left; }
+}
+
 /* Toolbar e abas */
 .toolbar {
   display: flex; flex-wrap: wrap; gap: 14px; align-items: end;
