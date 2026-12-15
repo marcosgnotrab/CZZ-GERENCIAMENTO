@@ -1,0 +1,24 @@
+name: Testes
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Configurar Node.js (LTS)
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+      - name: Rodar suíte Fase A
+        run: node test/test-fase-a.js
+      - name: Rodar suíte Fase B
+        run: node test/test-fase-b.js
+      - name: Rodar suíte Etapa 1
+        run: node test/test-etapa1.js
