@@ -9,6 +9,9 @@
  *  - atrasada: folha não concluída com real < previsto ou fim > fim baseline;
  *  - prazo consumido: dias úteis decorridos / dias úteis totais do baseline;
  *  - sem linha de base: avisa e NÃO calcula previsto/aderência/atrasadas/prazo consumido.
+ *  - data contratual (término): ao importar, é preenchida com a data final do
+ *    projeto importado (ver defaultContractualDate); depois fica editável e
+ *    nenhum recálculo a sobrescreve.
  */
 'use strict';
 
@@ -209,7 +212,9 @@ function numOr(v, fallback) {
 }
 
 /* ============================ Modelo interno ============================
- * project: { format, fileName, name, statusDate, activities: [], warnings: [] }
+ * project: { format, fileName, name, statusDate, projectFinish, activities: [], warnings: [] }
+ *   projectFinish: término da tarefa-raiz/projeto, quando o formato a expõe
+ *   (MS Project: tarefa de nível 0); null nos demais formatos.
  * activity: { uid, code, name, level, isMilestone, start, finish,
  *             baselineStart, baselineFinish, actualStart, actualFinish,
  *             durationH, percent (0–100), predecessors: [uid],
@@ -263,6 +268,7 @@ function parseMSProjectXML(text, fileName) {
   var name = xmlText(root, 'Name') || xmlText(root, 'Title') || 'Projeto sem nome';
   var statusDate = parseDateLoose(xmlText(root, 'StatusDate')) ||
                    parseDateLoose(xmlText(root, 'CurrentDate'));
+  var projectFinish = null;
   var tasksNode = xmlChild(root, 'Tasks');
   var taskNodes = tasksNode ? xmlChildren(tasksNode, 'Task') : xmlFindAll(root, 'Task');
   var activities = [];
@@ -273,6 +279,8 @@ function parseMSProjectXML(text, fileName) {
     if (uid === null || uid === '') uid = 'id-' + (xmlText(t, 'ID') || activities.length);
     if (level === 0) { // resumo do projeto: não entra como atividade
       if (!name || name === 'Projeto sem nome') name = xmlText(t, 'Name') || name;
+      // Término da tarefa-raiz = data final do projeto (pré-preenche a contratual)
+      if (!projectFinish) projectFinish = parseDateLoose(xmlText(t, 'Finish'));
       return;
     }
     var baselines = xmlChildren(t, 'Baseline');
@@ -302,7 +310,8 @@ function parseMSProjectXML(text, fileName) {
   if (!activities.length) throw new Error('Nenhuma atividade encontrada no arquivo MS Project.');
   finalizeHierarchy(activities);
   return { format: 'msproject', formatLabel: 'MS Project XML', fileName: fileName,
-           name: name, statusDate: statusDate, activities: activities, warnings: warnings };
+           name: name, statusDate: statusDate, projectFinish: projectFinish,
+           activities: activities, warnings: warnings };
 }
 
 /* ------------------------- Primavera P6 XML ------------------------- */
@@ -414,7 +423,8 @@ function parseP6XML(text, fileName) {
   finalizeHierarchy(activities);
   if (!wbsIds.length) warnings.push('XML do P6 sem estrutura WBS: atividades listadas sem agrupamento por frente.');
   return { format: 'p6xml', formatLabel: 'Primavera P6 XML', fileName: fileName,
-           name: name, statusDate: statusDate, activities: activities, warnings: warnings };
+           name: name, statusDate: statusDate, projectFinish: null,
+           activities: activities, warnings: warnings };
 }
 
 /* ------------------------- Primavera XER ------------------------- */
@@ -537,7 +547,8 @@ function parseXER(text, fileName) {
   if (missingPct) warnings.push(missingPct + ' atividade(s) sem percentual de avanço no XER (considerado 0%).');
   if (!baselineProjId) warnings.push('XER sem projeto de baseline associado: previsto/atrasadas não serão calculados.');
   return { format: 'xer', formatLabel: 'Primavera P6 XER', fileName: fileName,
-           name: name, statusDate: statusDate, activities: activities, warnings: warnings };
+           name: name, statusDate: statusDate, projectFinish: null,
+           activities: activities, warnings: warnings };
 }
 
 /* Detecção de formato e entrada única de parsing */
@@ -569,6 +580,27 @@ var MPP_MESSAGE = 'Arquivos .mpp (MS Project nativo) ainda não são lidos diret
 
 function mppGuidanceFor(fileName) {
   return /\.mpp$/i.test(fileName || '') ? MPP_MESSAGE : null;
+}
+
+/* Data contratual (término) padrão ao importar: a data final do projeto
+ * importado, nesta ordem —
+ *   1. término da tarefa-raiz/projeto, quando o formato a expõe
+ *      (MS Project: tarefa de nível 0);
+ *   2. maior término da linha de base, quando houver baseline;
+ *   3. maior término planejado das atividades.
+ * O valor só pré-preenche o campo na importação: o campo continua editável
+ * e nenhum recálculo (ex.: troca da data de status) o sobrescreve. */
+function defaultContractualDate(model) {
+  if (!model) return null;
+  if (model.projectFinish) return toDay(model.projectFinish);
+  var baselineMax = null, plannedMax = null;
+  (model.activities || []).forEach(function (a) {
+    if (a.baselineFinish && (!baselineMax || a.baselineFinish > baselineMax)) {
+      baselineMax = a.baselineFinish;
+    }
+    if (a.finish && (!plannedMax || a.finish > plannedMax)) plannedMax = a.finish;
+  });
+  return toDay(baselineMax || plannedMax);
 }
 
 /* ============================ Cálculos (spec Fase A) ============================ */
@@ -1215,12 +1247,14 @@ function initApp() {
         var model = parseScheduleFile(text, file.name);
         state.model = model;
         state.statusDate = model.statusDate || new Date();
-        state.contractualDate = null;
+        // Contratual pré-preenchida com a data final do projeto importado;
+        // a partir daqui só muda se o usuário editar o campo.
+        state.contractualDate = defaultContractualDate(model);
         state.view = { search: '', statusFilter: 'todas', maxLevel: 0, collapsed: new Set() };
         state.detailUid = null;
         state.tab = 'painel';
         el('status-date').value = toInputDate(state.statusDate);
-        el('contractual-date').value = '';
+        el('contractual-date').value = toInputDate(state.contractualDate);
         el('filter-search').value = '';
         el('filter-status').value = 'todas';
         el('filter-level').value = '0';
@@ -1305,6 +1339,7 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     parseXML: parseXML,
     parseScheduleFile: parseScheduleFile,
+    defaultContractualDate: defaultContractualDate,
     mppGuidanceFor: mppGuidanceFor,
     MPP_MESSAGE: MPP_MESSAGE,
     parseMSProjectXML: parseMSProjectXML,

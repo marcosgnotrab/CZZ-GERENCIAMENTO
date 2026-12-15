@@ -11,7 +11,9 @@ com as fórmulas fechadas na spec da Fase A (14/12/2026). Status do projeto: **p
   quando o repositório for criado. Nada foi publicado ainda.
 - **Uso:** clique em "Escolher XML ou XER" (ou arraste o arquivo). O arquivo é lido
   **só no navegador** — nada é enviado nem salvo; fechar a aba apaga tudo.
-  Depois de importar, ajuste **data de status** e **data contratual** na barra superior;
+  Depois de importar, ajuste **data de status** e **data contratual** na barra superior —
+  a contratual já vem preenchida com a **data final do projeto importado** (ver método abaixo)
+  e continua editável;
   os cards de status levam à aba Cronograma já filtrada; clicar numa atividade abre o detalhe
   (datas, avanço, predecessoras/sucessoras).
 
@@ -45,6 +47,14 @@ com as fórmulas fechadas na spec da Fase A (14/12/2026). Status do projeto: **p
   **data contratual** for informada (início do projeto → contratual).
 - **Tendência de entrega:** dias úteis restantes do baseline ÷ aderência, somados à data
   de status (arredonda para cima). É tendência, nunca data contratual.
+- **Data contratual (término):** ao importar, é preenchida com a **data final do projeto
+  importado**, nesta ordem: (1) término da tarefa-raiz/projeto, quando o formato a expõe
+  (MS Project: tarefa de nível 0); (2) maior término da **linha de base**, quando houver
+  baseline; (3) maior término planejado das atividades. O preenchimento é só na
+  importação — o campo continua **editável** e nenhum recálculo (ex.: trocar a data de
+  status) sobrescreve um valor ajustado pelo usuário. Com a contratual preenchida, o card
+  **Entrega Prevista** mostra o desvio em dias contra ela (ex.: "contratual 26/03/2027
+  (no prazo)").
 - **Sem linha de base:** o app avisa (selo) e **não calcula** previsto, aderência, desvio,
   atrasadas, prazo consumido nem a curva prevista — regra da referência (KSP).
   Baseline parcial (só algumas folhas): selo "LINHA DE BASE PARCIAL" e previsto calculado
@@ -76,7 +86,7 @@ com as fórmulas fechadas na spec da Fase A (14/12/2026). Status do projeto: **p
 ## Testes
 
 `node test/test-fase-a.js` — executa o código de produção sobre os dois arquivos de aceite
-e arquivos sintéticos de P6 XML/XER (51 verificações):
+e arquivos sintéticos de P6 XML/XER (62 verificações):
 
 - **Original sem baseline** (`../obra-exemplo-msproject.xml`): real **21,8%**, selo
   SEM LINHA DE BASE, prazo consumido "—", entrega 26/03/2027, status 1 finalizada /
@@ -85,6 +95,10 @@ e arquivos sintéticos de P6 XML/XER (51 verificações):
   real **21,8%** × previsto **27,3%**, aderência **80,0%**, desvio **−5,5 p.p.**,
   prazo consumido **25,0%** (15/60 dias úteis), tendência 13/04/2027,
   Blocos 20% real × 50% previsto (atrasada), Fundação 60% × 75%.
+- **Data contratual:** nos quatro arquivos (validação, original, P6 e XER sintéticos) a
+  contratual pré-preenchida é **26/03/2027**; o teste de interface (stub de DOM) confirma o
+  preenchimento na importação e que editar a contratual e trocar a data de status **não**
+  sobrescreve o valor editado.
 
 ## Arquivos
 

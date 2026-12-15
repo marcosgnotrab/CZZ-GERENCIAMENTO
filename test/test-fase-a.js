@@ -7,6 +7,9 @@
  *    desvio −5,5 p.p., prazo consumido 25,0% (15/60 dias úteis),
  *    status 1/1/1(atrasada)/3 + 1 marco, Blocos 20% real × 50% previsto.
  *  - parsers P6 XML e XER com arquivos sintéticos mínimos.
+ *  - data contratual: pré-preenchida com a data final do projeto importado
+ *    (tarefa-raiz → maior término baseline → maior término planejado) e
+ *    preservada quando o usuário a edita e troca a data de status (stub de DOM).
  */
 'use strict';
 const fs = require('fs');
@@ -118,6 +121,84 @@ console.log('=== Parser XER (sintético) ===');
   check('avanço real %', approx(m.realPct, 1), 50, 0.05);
   check('hasBaseline (projeto-base)', m.hasBaseline, true);
   check('data de status (last_recalc_date)', app.fmtDate(model.statusDate), '22/01/2027');
+}
+
+console.log('=== Data contratual padrão (data final do projeto importado) ===');
+{
+  const modelV = app.parseScheduleFile(validacao, 'obra-exemplo-validacao-fase-a.xml');
+  check('validação: término da tarefa-raiz (nível 0)', app.fmtDate(modelV.projectFinish), '26/03/2027');
+  check('validação: contratual pré-preenchida', app.fmtDate(app.defaultContractualDate(modelV)), '26/03/2027');
+  const mV = app.computeMetrics(modelV, { contractualDate: app.defaultContractualDate(modelV) });
+  const htmlV = app.renderPanel(modelV, mV);
+  check('validação: card Entrega prevista mostra contratual (no prazo)',
+    htmlV.includes('contratual 26/03/2027') && htmlV.includes('no prazo'), true);
+
+  const modelO = app.parseScheduleFile(original, 'obra-exemplo-msproject.xml');
+  check('original (sem baseline): contratual pré-preenchida',
+    app.fmtDate(app.defaultContractualDate(modelO)), '26/03/2027');
+
+  const modelP6 = app.parseScheduleFile(
+    fs.readFileSync(path.join(__dirname, 'exemplo-p6.xml'), 'utf8'), 'exemplo-p6.xml');
+  check('P6 XML: contratual = maior término da baseline (Planned*)',
+    app.fmtDate(app.defaultContractualDate(modelP6)), '26/03/2027');
+
+  const modelX = app.parseScheduleFile(
+    fs.readFileSync(path.join(__dirname, 'exemplo.xer'), 'utf8'), 'exemplo.xer');
+  check('XER: contratual = maior término da baseline (projeto-base)',
+    app.fmtDate(app.defaultContractualDate(modelX)), '26/03/2027');
+}
+
+console.log('=== Interface (stub de DOM): importação preenche; edição manual é preservada ===');
+{
+  const elements = {};
+  function makeEl(id) {
+    return {
+      id: id, value: '', hidden: false, textContent: '', innerHTML: '', files: [],
+      classList: { toggle: function () {}, add: function () {}, remove: function () {} },
+      _handlers: {},
+      addEventListener: function (ev, fn) { this._handlers[ev] = fn; },
+      querySelectorAll: function () { return []; },
+      click: function () {}
+    };
+  }
+  global.document = {
+    readyState: 'complete',
+    getElementById: function (id) {
+      if (!elements[id]) elements[id] = makeEl(id);
+      return elements[id];
+    },
+    addEventListener: function () {}
+  };
+  global.FileReader = function () {};
+  global.FileReader.prototype.readAsArrayBuffer = function (file) {
+    this.result = file._buffer;
+    if (this.onload) this.onload();
+  };
+  const appPath = path.join(__dirname, '..', 'app.js');
+  delete require.cache[require.resolve(appPath)];
+  require(appPath); // com document definido, initApp() roda na carga do módulo
+
+  const buf = fs.readFileSync(
+    '/home/hatch/workspace/proactivity/app-czz-fase-a-20261214/obra-exemplo-validacao-fase-a.xml');
+  const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+  const fileInput = elements['file-input'];
+  fileInput.files = [{ name: 'obra-exemplo-validacao-fase-a.xml', _buffer: ab }];
+  fileInput._handlers.change();
+  check('DOM: contratual preenchida na importação', elements['contractual-date'].value, '2027-03-26');
+  check('DOM: data de status preenchida na importação', elements['status-date'].value, '2027-01-22');
+
+  // Usuário edita a contratual...
+  const cd = elements['contractual-date'];
+  cd.value = '2027-04-30';
+  cd._handlers.change({ target: cd });
+  // ...e depois troca a data de status: a contratual editada NÃO pode mudar.
+  const sd = elements['status-date'];
+  sd.value = '2027-02-01';
+  sd._handlers.change({ target: sd });
+  check('DOM: contratual editada preservada após troca da data de status', cd.value, '2027-04-30');
+
+  delete global.document;
+  delete global.FileReader;
 }
 
 console.log(failures === 0 ? '\nTODOS OS TESTES PASSARAM' : '\n' + failures + ' FALHA(S)');
