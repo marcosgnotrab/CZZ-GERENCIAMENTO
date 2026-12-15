@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Project xmlns="http://schemas.microsoft.com/project">
+  <Name>Obra Exemplo — Residencial Horizonte</Name>
+  <StatusDate>2027-02-19T17:00:00</StatusDate>
+  <Tasks>
+    <Task>
+      <UID>0</UID><ID>0</ID><Name>Obra Exemplo — Residencial Horizonte</Name>
+      <OutlineLevel>0</OutlineLevel><Summary>1</Summary><Milestone>0</Milestone>
+      <Start>2027-01-04T08:00:00</Start><Finish>2027-04-19T17:00:00</Finish>
+      <Duration>PT608H0M0S</Duration><PercentComplete>0</PercentComplete>
+    </Task>
+    <Task>
+      <UID>1</UID><ID>1</ID><Name>Fundações</Name>
+      <OutlineLevel>1</OutlineLevel><Summary>1</Summary><Milestone>0</Milestone>
+      <Start>2027-01-04T08:00:00</Start><Finish>2027-02-23T17:00:00</Finish>
+      <Duration>PT296H0M0S</Duration><PercentComplete>0</PercentComplete>
+    </Task>
+    <Task>
+      <UID>2</UID><ID>2</ID><Name>Locação do terreno e instalação do canteiro</Name>
+      <OutlineLevel>2</OutlineLevel><Summary>0</Summary><Start>2027-01-04T08:00:00</Start>
+      <Finish>2027-01-06T17:00:00</Finish><Duration>PT24H0M0S</Duration>
+      <PercentComplete>100</PercentComplete><Milestone>0</Milestone>
+      <Baseline><Number>0</Number><Start>2027-01-04T08:00:00</Start><Finish>2027-01-06T17:00:00</Finish><Duration>PT24H0M0S</Duration></Baseline>
+      <Baseline><Number>1</Number><Start>2027-01-04T08:00:00</Start><Finish>2027-01-06T17:00:00</Finish><Duration>PT24H0M0S</Duration></Baseline>
+    </Task>
+    <Task>
+      <UID>3</UID><ID>3</ID><Name>Escavação das valas de fundação — bloco A</Name>
+      <OutlineLevel>2</OutlineLevel><Summary>0</Summary><Start>2027-01-07T08:00:00</Start>
+      <Finish>2027-01-15T17:00:00</Finish><Duration>PT56H0M0S</Duration>
+      <PercentComplete>100</PercentComplete><Milestone>0</Milestone>
+      <PredecessorLink><PredecessorUID>2</PredecessorUID><Type>1</Type><LinkLag>0</LinkLag><LagFormat>7</LagFormat></PredecessorLink>
+      <Baseline><Number>0</Number><Start>2027-01-07T08:00:00</Start><Finish>2027-01-13T17:00:00</Finish><Duration>PT40H0M0S</Duration></Baseline>
+      <Baseline><Number>1</Number><Start>2027-01-07T08:00:00</Start><Finish>2027-01-15T17:00:00</Finish><Duration>PT56H0M0S</Duration></Baseline>
+    </Task>
+    <Task>
+      <UID>4</UID><ID>4</ID><Name>Armadura e concretagem das sapatas — bloco A</Name>
+      <OutlineLevel>2</OutlineLevel><Summary>0</Summary><Start>2027-01-18T08:00:00</Start>
+      <Finish>2027-02-01T17:00:00</Finish><Duration>PT88H0M0S</Duration>
+      <PercentComplete>100</PercentComplete><Milestone>0</Milestone>
+      <PredecessorLink><PredecessorUID>3</PredecessorUID><Type>1</Type><LinkLag>0</LinkLag><LagFormat>7</LagFormat></PredecessorLink>
+      <Baseline><Number>0</Number><Start>2027-01-14T08:00:00</Start><Finish>2027-01-22T17:00:00</Finish><Duration>PT56H0M0S</Duration></Baseline>
+      <Baseline><Number>1</Number><Start>2027-01-18T08:00:00</Start><Finish>2027-01-28T17:00:00</Finish><Duration>PT72H0M0S</Duration></Baseline>
+    </Task>
+    <Task>
+      <UID>5</UID><ID>5</ID><Name>Baldrames, impermeabilização e reaterro — bloco B</Name>
+      <OutlineLevel>2</OutlineLevel><Summary>0</Summary><Start>2027-02-02T08:00:00</Start>
+      <Finish>2027-02-23T17:00:00</Finish><Duration>PT128H0M0S</Duration>
+      <PercentComplete>70</PercentComplete><Milestone>0</Milestone>
+      <PredecessorLink><PredecessorUID>4</PredecessorUID><Type>1</Type><LinkLag>0</LinkLag><LagFormat>7</LagFormat></PredecessorLink>
+      <Baseline><Number>0</Number><Start>2027-01-25T08:00:00</Start><Finish>2027-02-02T17:00:00</Finish><Duration>PT56H0M0S</Duration></Baseline>
+      <Baseline><Number>1</Number><Start>2027-02-02T08:00:00</Start><Finish>2027-02-16T17:00:00</Finish><Duration>PT88H0M0S</Duration></Baseline>
+    </Task>
+    <Task>
+      <UID>6</UID><ID>6</ID><Name>Estrutura</Name>
+      <OutlineLevel>1</OutlineLevel><Summary>1</Summary><Milestone>0</Milestone>
+      <Start>2027-02-17T08:00:00</Start><Finish>2027-03-22T17:00:00</Finish>
+      <Duration>PT192H0M0S</Duration><PercentComplete>0</PercentComplete>
+    </Task>
+    <Task>
+      <UID>7</UID><ID>7</ID><Name>Formas e armaduras dos pilares do bloco A</Name>
+      <OutlineLevel>2</OutlineLevel><Summary>0</Summary><Start>2027-02-17T08:00:00</Start>
+      <Finish>2027-02-25T17:00:00</Finish><Duration>PT56H0M0S</Duration>
+      <PercentComplete>30</PercentComplete><Milestone>0</Milestone>
+      <PredecessorLink><PredecessorUID>4</PredecessorUID><Type>1</Type><LinkLag>0</LinkLag><LagFormat>7</LagFormat></PredecessorLink>
+      <Baseline><Number>0</Number><Start>2027-02-03T08:00:00</Start><Finish>2027-02-09T17:00:00</Finish><Duration>PT40H0M0S</Duration></Baseline>
+      <Baseline><Number>1</Number><Start>2027-02-17T08:00:00</Start><Finish>2027-02-25T17:00:00</Finish><Duration>PT56H0M0S</Duration></Baseline>
+    </Task>
+    <Task>
+      <UID>8</UID><ID>8</ID><Name>Concretagem de pilares e vigas</Name>
+      <OutlineLevel>2</OutlineLevel><Summary>0</Summary><Start>2027-02-26T08:00:00</Start>
+      <Finish>2027-03-04T17:00:00</Finish><Duration>PT40H0M0S</Duration>
+      <PercentComplete>0</PercentComplete><Milestone>0</Milestone>
+      <PredecessorLink><PredecessorUID>7</PredecessorUID><Type>1</Type><LinkLag>0</LinkLag><LagFormat>7</LagFormat></PredecessorLink>
+      <Baseline><Number>0</Number><Start>2027-02-10T08:00:00</Start><Finish>2027-02-16T17:00:00</Finish><Duration>PT40H0M0S</Duration></Baseline>
+      <Baseline><Number>1</Number><Start>2027-02-26T08:00:00</Start><Finish>2027-03-04T17:00:00</Finish><Duration>PT40H0M0S</Duration></Baseline>
+    </Task>
+    <Task>
+      <UID>9</UID><ID>9</ID><Name>Execução da laje e das escadas</Name>
+      <OutlineLevel>2</OutlineLevel><Summary>0</Summary><Start>2027-03-05T08:00:00</Start>
+      <Finish>2027-03-15T17:00:00</Finish><Duration>PT56H0M0S</Duration>
+      <PercentComplete>0</PercentComplete><Milestone>0</Milestone>
+      <PredecessorLink><PredecessorUID>8</PredecessorUID><Type>1</Type><LinkLag>0</LinkLag><LagFormat>7</LagFormat></PredecessorLink>
+      <Baseline><Number>0</Number><Start>2027-02-17T08:00:00</Start><Finish>2027-02-25T17:00:00</Finish><Duration>PT56H0M0S</Duration></Baseline>
+      <Baseline><Number>1</Number><Start>2027-03-05T08:00:00</Start><Finish>2027-03-15T17:00:00</Finish><Duration>PT56H0M0S</Duration></Baseline>
+    </Task>
+    <Task>
+      <UID>10</UID><ID>10</ID><Name>Estrutura da cobertura e arremates</Name>
+      <OutlineLevel>2</OutlineLevel><Summary>0</Summary><Start>2027-03-16T08:00:00</Start>
+      <Finish>2027-03-22T17:00:00</Finish><Duration>PT40H0M0S</Duration>
+      <PercentComplete>0</PercentComplete><Milestone>0</Milestone>
+      <PredecessorLink><PredecessorUID>9</PredecessorUID><Type>1</Type><LinkLag>0</LinkLag><LagFormat>7</LagFormat></PredecessorLink>
+      <Baseline><Number>0</Number><Start>2027-02-26T08:00:00</Start><Finish>2027-03-04T17:00:00</Finish><Duration>PT40H0M0S</Duration></Baseline>
+      <Baseline><Number>1</Number><Start>2027-03-16T08:00:00</Start><Finish>2027-03-22T17:00:00</Finish><Duration>PT40H0M0S</Duration></Baseline>
+    </Task>
+    <Task>
+      <UID>11</UID><ID>11</ID><Name>Acabamentos</Name>
+      <OutlineLevel>1</OutlineLevel><Summary>1</Summary><Milestone>0</Milestone>
+      <Start>2027-03-23T08:00:00</Start><Finish>2027-04-19T17:00:00</Finish>
+      <Duration>PT160H0M0S</Duration><PercentComplete>0</PercentComplete>
+    </Task>
+    <Task>
+      <UID>12</UID><ID>12</ID><Name>Alvenaria de vedação e fechamento de vãos</Name>
+      <OutlineLevel>2</OutlineLevel><Summary>0</Summary><Start>2027-03-23T08:00:00</Start>
+      <Finish>2027-03-29T17:00:00</Finish><Duration>PT40H0M0S</Duration>
+      <PercentComplete>0</PercentComplete><Milestone>0</Milestone>
+      <PredecessorLink><PredecessorUID>10</PredecessorUID><Type>1</Type><LinkLag>0</LinkLag><LagFormat>7</LagFormat></PredecessorLink>
+      <Baseline><Number>0</Number><Start>2027-03-05T08:00:00</Start><Finish>2027-03-11T17:00:00</Finish><Duration>PT40H0M0S</Duration></Baseline>
+      <Baseline><Number>1</Number><Start>2027-03-23T08:00:00</Start><Finish>2027-03-29T17:00:00</Finish><Duration>PT40H0M0S</Duration></Baseline>
+    </Task>
+    <Task>
+      <UID>13</UID><ID>13</ID><Name>Instalações elétricas e hidrossanitárias</Name>
+      <OutlineLevel>2</OutlineLevel><Summary>0</Summary><Start>2027-03-30T08:00:00</Start>
+      <Finish>2027-04-05T17:00:00</Finish><Duration>PT40H0M0S</Duration>
+      <PercentComplete>0</PercentComplete><Milestone>0</Milestone>
+      <PredecessorLink><PredecessorUID>12</PredecessorUID><Type>1</Type><LinkLag>0</LinkLag><LagFormat>7</LagFormat></PredecessorLink>
+      <Baseline><Number>0</Number><Start>2027-03-12T08:00:00</Start><Finish>2027-03-18T17:00:00</Finish><Duration>PT40H0M0S</Duration></Baseline>
+      <Baseline><Number>1</Number><Start>2027-03-30T08:00:00</Start><Finish>2027-04-05T17:00:00</Finish><Duration>PT40H0M0S</Duration></Baseline>
+    </Task>
+    <Task>
+      <UID>14</UID><ID>14</ID><Name>Revestimentos, pisos e pintura</Name>
+      <OutlineLevel>2</OutlineLevel><Summary>0</Summary><Start>2027-04-06T08:00:00</Start>
+      <Finish>2027-04-16T17:00:00</Finish><Duration>PT72H0M0S</Duration>
+      <PercentComplete>0</PercentComplete><Milestone>0</Milestone>
+      <PredecessorLink><PredecessorUID>13</PredecessorUID><Type>1</Type><LinkLag>0</LinkLag><LagFormat>7</LagFormat></PredecessorLink>
+      <Baseline><Number>0</Number><Start>2027-03-19T08:00:00</Start><Finish>2027-03-31T17:00:00</Finish><Duration>PT72H0M0S</Duration></Baseline>
+      <Baseline><Number>1</Number><Start>2027-04-06T08:00:00</Start><Finish>2027-04-16T17:00:00</Finish><Duration>PT72H0M0S</Duration></Baseline>
+    </Task>
+    <Task>
+      <UID>15</UID><ID>15</ID><Name>Vistoria final e entrega da residência</Name>
+      <OutlineLevel>2</OutlineLevel><Summary>0</Summary><Start>2027-04-19T08:00:00</Start>
+      <Finish>2027-04-19T17:00:00</Finish><Duration>PT0H0M0S</Duration>
+      <PercentComplete>0</PercentComplete><Milestone>1</Milestone>
+      <PredecessorLink><PredecessorUID>14</PredecessorUID><Type>1</Type><LinkLag>0</LinkLag><LagFormat>7</LagFormat></PredecessorLink>
+      <Baseline><Number>0</Number><Start>2027-04-01T08:00:00</Start><Finish>2027-04-01T17:00:00</Finish><Duration>PT0H0M0S</Duration></Baseline>
+      <Baseline><Number>1</Number><Start>2027-04-19T08:00:00</Start><Finish>2027-04-19T17:00:00</Finish><Duration>PT0H0M0S</Duration></Baseline>
+    </Task>
+  </Tasks>
+</Project>
