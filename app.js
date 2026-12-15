@@ -12,6 +12,20 @@
  *  - data contratual (término): ao importar, é preenchida com a data final do
  *    projeto importado (ver defaultContractualDate); depois fica editável e
  *    nenhum recálculo a sobrescreve.
+ *
+ * Fase B — controle semanal (modelos Lyon/Santos Brasil, estudo de 14/12/2026):
+ *  - aba One Page (principal): os 16 blocos do estudo §2.6 sobre a mesma base;
+ *  - Curva S com série Reprogramado (dupla linha de base, padrão da aba DADOS);
+ *  - status PS das grades: =IF(%Prev=%Exec,"OK",SE %Exec>%Prev "Adiantado",
+ *    SENÃO "Atrasado"), com os faróis #D9E1F2 / #00B050 / #FF0000;
+ *  - Resumo por disciplina refeito sem o #REF! da fonte; desvio ≤ −2 p.p.
+ *    sinaliza "PLANO DE AÇÃO" (regra da aba Resumo);
+ *  - plano de ação com o status automático da Base e Matriz (datas) e os
+ *    contadores COUNTIF; farol PFM pela Matriz PFM (faixas fiéis à grade);
+ *  - causas de desvio C1–C13 (aba AUXILIAR) como catálogo;
+ *  - lançamentos semanais (pendências, ações, efetivo, clima, econômico,
+ *    pontos de atenção, fotos, recursos) salvos no navegador (localStorage)
+ *    e exportáveis/importáveis em JSON — nada sai da máquina.
  */
 'use strict';
 
@@ -237,6 +251,7 @@ function finalizeHierarchy(activities) {
   activities.forEach(function (a) {
     a.isSummary = a.children.length > 0;
     a.isLeaf = !a.isSummary;
+    a.resources = a.resources || [];
     // sucessoras
     a.successors = [];
   });
@@ -307,6 +322,24 @@ function parseMSProjectXML(text, fileName) {
       predecessors: preds.map(String)
     });
   });
+  // Recursos e atribuições (quando o arquivo os traz): Resources + Assignments
+  var resNames = {};
+  var resNode = xmlChild(root, 'Resources');
+  (resNode ? xmlChildren(resNode, 'Resource') : []).forEach(function (r) {
+    var rid = xmlText(r, 'UID');
+    var rname = xmlText(r, 'Name');
+    if (rid !== null && rname) resNames[String(rid)] = rname;
+  });
+  var assignNode = xmlChild(root, 'Assignments');
+  var resByTask = {};
+  (assignNode ? xmlChildren(assignNode, 'Assignment') : []).forEach(function (asg) {
+    var tuid = xmlText(asg, 'TaskUID'), ruid = xmlText(asg, 'ResourceUID');
+    if (tuid !== null && ruid !== null && resNames[String(ruid)]) {
+      (resByTask[String(tuid)] = resByTask[String(tuid)] || []).push(resNames[String(ruid)]);
+    }
+  });
+  activities.forEach(function (a) { a.resources = resByTask[a.uid] || []; });
+
   if (!activities.length) throw new Error('Nenhuma atividade encontrada no arquivo MS Project.');
   finalizeHierarchy(activities);
   return { format: 'msproject', formatLabel: 'MS Project XML', fileName: fileName,
@@ -413,6 +446,22 @@ function parseP6XML(text, fileName) {
     var pred = xmlText(r, 'PredecessorActivityObjectId');
     var succ = xmlText(r, 'SuccessorActivityObjectId');
     if (pred && succ && actByObjectId[succ]) actByObjectId[succ].predecessors.push(String(pred));
+  });
+  // Recursos e atribuições (Resource + ResourceAssignment), quando presentes
+  var p6ResNames = {};
+  xmlFindAll(root, 'Resource').forEach(function (r) {
+    var rid = xmlText(r, 'ObjectId');
+    var rname = xmlText(r, 'Name');
+    if (rid && rname) p6ResNames[String(rid)] = rname;
+  });
+  xmlFindAll(root, 'ResourceAssignment').forEach(function (ra) {
+    var aid = xmlText(ra, 'ActivityObjectId');
+    var rid = xmlText(ra, 'ResourceObjectId');
+    var rname = xmlText(ra, 'ResourceName') || (rid ? p6ResNames[String(rid)] : null);
+    if (aid && rname && actByObjectId[String(aid)]) {
+      actByObjectId[String(aid)].resources = actByObjectId[String(aid)].resources || [];
+      actByObjectId[String(aid)].resources.push(rname);
+    }
   });
   // Ordena: WBS e atividades intercaladas pela hierarquia (DFS simples por código)
   activities.sort(function (x, y) {
@@ -537,6 +586,16 @@ function parseXER(text, fileName) {
     if (actById[r.task_id] && actById[r.pred_task_id]) {
       actById[r.task_id].predecessors.push(String(r.pred_task_id));
     }
+  });
+  // Recursos e atribuições (RSRC + TASKRSRC), quando presentes
+  var xerResNames = {};
+  (tables.RSRC || []).forEach(function (r) {
+    if (r.rsrc_id && r.rsrc_name) xerResNames[String(r.rsrc_id)] = r.rsrc_name;
+  });
+  (tables.TASKRSRC || []).forEach(function (r) {
+    var t = actById[String(r.task_id)];
+    var rname = xerResNames[String(r.rsrc_id)];
+    if (t && rname) { t.resources = t.resources || []; t.resources.push(rname); }
   });
   activities.sort(function (x, y) {
     var kx = x.synthetic ? x.code : ((wbsPath(x.wbsId) || '') + '.' + x.code);
@@ -834,6 +893,371 @@ function computeMetrics(model, opts) {
     counts: counts, perActivity: perActivity, groups: groups,
     curvePoints: curvePoints
   };
+}
+
+/* ============================ Fase B — helpers ============================
+ * Controle semanal (modelos Lyon/Santos Brasil). Funções puras, testáveis
+ * em Node; as regras reproduzem as fórmulas dos modelos (ver estudo).
+ */
+
+function dateToISO(d) {
+  if (!d) return '';
+  return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') +
+    '-' + String(d.getUTCDate()).padStart(2, '0');
+}
+function isoToDate(s) {
+  if (!s) return null;
+  var p = String(s).split('-');
+  if (p.length !== 3) return null;
+  return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2]));
+}
+/* Segunda-feira da semana da data (semana brasileira seg–dom). */
+function weekStartMonday(d) {
+  var day = toDay(d);
+  var diff = (day.getUTCDay() + 6) % 7;
+  return addDays(day, -diff);
+}
+/* Nº da semana do projeto (semana 1 = a do início), como a aba Entrada/AUXILIAR. */
+function weekNumberAt(start, date) {
+  if (!start || !date) return null;
+  var n = Math.floor((toDay(date) - toDay(start)) / (7 * DAY_MS)) + 1;
+  return n < 1 ? 1 : n;
+}
+function fmtMoney(v) {
+  if (v === null || v === undefined || v === '' || isNaN(v)) return '—';
+  return 'R$ ' + Number(v).toLocaleString('pt-BR',
+    { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+/* Catálogo oficial de causas de desvio (aba AUXILIAR do Relatório Semanal) */
+var CAUSAS_DESVIO = [
+  ['C1', 'Alteração de prioridade'], ['C2', 'Alteração de projeto'],
+  ['C3', 'Erro de sequenciamento'], ['C4', 'Modificação do projeto'],
+  ['C5', 'Falha no planejamento'], ['C6', 'Falta de mão de obra'],
+  ['C7', 'Falta de material'], ['C8', 'Interferência de outra atividade'],
+  ['C9', 'Problema com clima'], ['C10', 'Problema com segurança do trabalho'],
+  ['C11', 'Projeto executivo não concluído'],
+  ['C12', 'Qualidade em desacordo / retrabalho (RNC)'],
+  ['C13', 'Tarefa anterior não concluída']
+];
+
+/* Status das grades PS (PS_Corrente/PS_Justificada):
+ * =IF(%Prev=%Exec,"OK",IF(%Exec>%Prev,"Adiantado","Atrasado")).
+ * Faróis do modelo: OK #D9E1F2 · Adiantado #00B050 · Atrasado #FF0000. */
+var PS_FAROL = { ok: '#D9E1F2', adiantado: '#00B050', atrasado: '#FF0000' };
+function psStatus(prevPct, realPct) {
+  if (prevPct === null || prevPct === undefined || realPct === null || realPct === undefined) return null;
+  var p = Math.round(prevPct * 10) / 10, r = Math.round(realPct * 10) / 10;
+  if (r === p) return { key: 'ok', label: 'OK' };
+  return r > p ? { key: 'adiantado', label: 'Adiantado' } : { key: 'atrasado', label: 'Atrasado' };
+}
+/* Farol do avanço físico (Quadro/slides): Concluído / No Prazo / Adiantado / Atrasado */
+function farolFisico(realPct, prevPct) {
+  if (realPct === null || realPct === undefined) return null;
+  if (realPct >= 100) return { key: 'concluido', label: 'Concluído' };
+  var st = psStatus(prevPct, realPct);
+  if (!st) return null;
+  return st.key === 'ok' ? { key: 'ok', label: 'No Prazo' } : st;
+}
+
+/* Plano de ação — status automático da Base e Matriz (aba Plano de Ação):
+ * com conclusão → "Concluída"; sem conclusão: necessidade ≥ tendência →
+ * "No prazo", necessidade < tendência → "Atrasada". Override manual do
+ * modelo ("Cancelada"/"Rotina") tem prioridade. */
+function acaoStatus(a) {
+  if (!a) return '';
+  if (a.statusManual) return a.statusManual;
+  if (a.conclusao) return 'Concluída';
+  if (!a.necessidade) return '';
+  var tend = a.tendencia || a.necessidade;
+  return a.necessidade >= tend ? 'No prazo' : 'Atrasada';
+}
+function acaoCounters(acoes) {
+  var c = { 'Atrasada': 0, 'No prazo': 0, 'Concluída': 0, 'Cancelada': 0, 'Rotina': 0, total: 0 };
+  (acoes || []).forEach(function (a) {
+    var s = acaoStatus(a);
+    if (s && c[s] !== undefined) c[s]++;
+    c.total++;
+  });
+  return c;
+}
+
+/* Matriz PFM (Base e Matriz): nota 1–5 por lookup bidimensional
+ * (linha = aderência econômica, coluna = aderência física; MATCH aproximado
+ * sobre aderências arredondadas a 2 casas, como o =ROUND do Portfólio).
+ * As faixas abaixo são a grade real 101×100 do modelo, comprimida em
+ * run-length (8 padrões de linha) a partir do arquivo — reprodução fiel.
+ * Fora da faixa da matriz (0,50–1,50), usa-se a faixa extrema (na planilha,
+ * o MATCH retornaria erro abaixo de 0,50). */
+var PFM_GROUPS = [
+  { econFrom: 0.50, runs: [[0.50, 1], [0.80, 2], [0.85, 3], [0.90, 4], [0.98, 5]] },
+  { econFrom: 0.85, runs: [[0.50, 1], [0.80, 2], [0.85, 3], [0.90, 4], [1.00, 5]] },
+  { econFrom: 0.90, runs: [[0.50, 1], [0.80, 2], [0.85, 3], [0.95, 4], [1.00, 5]] },
+  { econFrom: 0.95, runs: [[0.50, 1], [0.80, 2], [0.85, 3], [0.95, 4], [1.02, 5]] },
+  { econFrom: 0.97, runs: [[0.50, 1], [0.80, 2], [0.90, 3], [0.98, 4]] },
+  { econFrom: 1.00, runs: [[0.50, 1], [0.85, 2], [0.95, 3]] },
+  { econFrom: 1.05, runs: [[0.50, 1], [0.90, 2]] },
+  { econFrom: 1.15, runs: [[0.50, 1]] }
+];
+var PFM_LABELS = { 1: 'Ruim', 2: 'Regular', 3: 'Bom', 4: 'Ótimo', 5: 'Excelente' };
+function pfmNote(aderFis, aderEcon) {
+  if (aderFis === null || aderFis === undefined || aderEcon === null || aderEcon === undefined ||
+      isNaN(aderFis) || isNaN(aderEcon)) return null;
+  var f = Math.round(aderFis * 100) / 100, e = Math.round(aderEcon * 100) / 100;
+  var group = PFM_GROUPS[0];
+  PFM_GROUPS.forEach(function (g) { if (e >= g.econFrom) group = g; });
+  var note = group.runs[0][1];
+  group.runs.forEach(function (r) { if (f >= r[0]) note = r[1]; });
+  return note;
+}
+
+/* % previsto acumulado do projeto numa data qualquer (mesma ponderação da
+ * Fase A: folhas sem marco com baseline, distribuição linear em dias úteis). */
+function plannedPctAt(model, date) {
+  var leaves = model.activities.filter(function (a) {
+    return a.isLeaf && !a.isMilestone && a.baselineStart && a.baselineFinish;
+  });
+  if (!leaves.length) return null;
+  return weightedPct(leaves, function (a) { return plannedFractionAt(a, date) * 100; });
+}
+
+/* Série REPROGRAMADO ACUM. (aba DADOS): pontos acumulados (%) por data.
+ * Geração padrão: até a data de status, cola no realizado acumulado; depois,
+ * avança linearmente (dias úteis) do % real até 100% no término reprogramado
+ * (campo do usuário ou a tendência da Fase A). Pontos lançados pelo usuário
+ * (reprog.points) substituem a geração naquelas datas. */
+function generateReprogramPoints(model, metrics, reprog) {
+  reprog = reprog || {};
+  var finish = isoToDate(reprog.finishDate) || metrics.tendenciaDate;
+  if (!finish) return [];
+  finish = toDay(finish);
+  var sd = toDay(metrics.statusDate);
+  var real = metrics.realPct || 0;
+  var realizedByDate = {};
+  metrics.curvePoints.forEach(function (p) {
+    realizedByDate[p.date.getTime()] = p.realized;
+  });
+  var dateSet = {};
+  metrics.curvePoints.forEach(function (p) { dateSet[p.date.getTime()] = p.date; });
+  dateSet[sd.getTime()] = sd;
+  dateSet[finish.getTime()] = finish;
+  Object.keys(reprog.points || {}).forEach(function (iso) {
+    var d = isoToDate(iso);
+    if (d) dateSet[d.getTime()] = d;
+  });
+  var totalWD = countWeekdays(sd, finish);
+  var dates = Object.keys(dateSet).map(function (k) { return dateSet[k]; })
+    .sort(function (a, b) { return a - b; });
+  return dates.map(function (date) {
+    var iso = dateToISO(date);
+    if (reprog.points && reprog.points[iso] !== undefined && reprog.points[iso] !== '') {
+      return { date: date, value: clamp(numOr(reprog.points[iso]), 0, 100) };
+    }
+    var v;
+    if (date <= sd) {
+      var rv = realizedByDate[date.getTime()];
+      v = (rv === null || rv === undefined) ? 0 : rv;
+    } else if (date >= finish) {
+      v = 100;
+    } else if (totalWD <= 0) {
+      v = 100;
+    } else {
+      v = real + (100 - real) * (countWeekdays(sd, date) / totalWD);
+    }
+    return { date: date, value: clamp(v, 0, 100) };
+  });
+}
+/* Valor reprogramado acumulado numa data (interpolação linear no tempo). */
+function reprogrammedAt(points, date) {
+  if (!points || !points.length) return null;
+  var d = toDay(date);
+  if (d <= points[0].date) return points[0].value;
+  if (d >= points[points.length - 1].date) return points[points.length - 1].value;
+  for (var i = 1; i < points.length; i++) {
+    if (d <= points[i].date) {
+      var a = points[i - 1], b = points[i];
+      var span = b.date - a.date;
+      if (!span) return b.value;
+      return a.value + (b.value - a.value) * ((d - a.date) / span);
+    }
+  }
+  return points[points.length - 1].value;
+}
+/* Curva completa da Fase B: previsto (baseline) × reprogramado × realizado. */
+function buildCurveData(model, metrics, reprog) {
+  var rp = generateReprogramPoints(model, metrics, reprog);
+  var byTime = {};
+  metrics.curvePoints.forEach(function (p) { byTime[p.date.getTime()] = p; });
+  var dateSet = {};
+  metrics.curvePoints.forEach(function (p) { dateSet[p.date.getTime()] = p.date; });
+  rp.forEach(function (p) { dateSet[p.date.getTime()] = p.date; });
+  var dates = Object.keys(dateSet).map(function (k) { return dateSet[k]; })
+    .sort(function (a, b) { return a - b; });
+  return dates.map(function (date) {
+    var base = byTime[date.getTime()];
+    return {
+      date: date,
+      planned: base ? base.planned : plannedPctAt(model, date),
+      realized: base ? base.realized : null,
+      reprog: rp.length ? reprogrammedAt(rp, date) : null
+    };
+  });
+}
+
+/* Resumo por disciplina/frente (a lógica da aba Resumo, refeita sem #REF!):
+ * Prev × Real × Desvio × Farol PS; desvio ≤ −2 p.p. → "PLANO DE AÇÃO".
+ * O previsto reprogramado por disciplina usa o reescalonamento proporcional
+ * do projeto (fator = reprogramado ÷ previsto do projeto na data de status),
+ * pois a série reprogramada do modelo (DADOS) é do projeto, não por disciplina. */
+function disciplineRows(model, metrics, reprog) {
+  var rp = generateReprogramPoints(model, metrics, reprog);
+  var reprogStatus = rp.length ? reprogrammedAt(rp, metrics.statusDate) : null;
+  var factor = (reprogStatus !== null && metrics.plannedPct) ? reprogStatus / metrics.plannedPct : null;
+  var rows = metrics.groups.map(function (g) {
+    var reprogPrev = (factor !== null && g.plannedPct !== null)
+      ? clamp(g.plannedPct * factor, 0, 100) : null;
+    return {
+      key: g.key, name: g.name, code: g.code,
+      planned: g.plannedPct, real: g.realPct, deviationPP: g.deviationPP,
+      reprogPrev: reprogPrev,
+      deviationReprogPP: (reprogPrev !== null && g.realPct !== null) ? g.realPct - reprogPrev : null,
+      farol: psStatus(g.plannedPct, g.realPct),
+      needsPlan: g.deviationPP !== null && g.deviationPP <= -2
+    };
+  });
+  return { rows: rows, reprogStatus: reprogStatus };
+}
+
+/* ==================== Lançamentos semanais (Fase B) ====================
+ * O que não vem do cronograma importado é lançado no app e fica salvo no
+ * navegador (localStorage), por projeto. Exportação/importação em JSON.
+ * Estrutura: { v, meta, economico, rev, weeks{ 'AAAA-MM-DD': {...} },
+ *   pendencias[], acoes[], desvios{uid}, riscos{uid}, marcosTendencia{uid},
+ *   recursos{uid}, reprog{finishDate, points{}}, subcontratadas[], fotos[] }
+ */
+var ENTRIES_PREFIX = 'czz-gestao:lancamentos:v1:';
+/* Funções-semente dos histogramas: as 16 funções reais do quadro MÃO DE OBRA
+ * da Programação Semanal, classificadas pela regra do estudo de classificação
+ * (MOD = executa; MOI = apoia/supervisiona) + os 10 equipamentos reais da
+ * aba Histograma_EQUIP. Editáveis no app (a grade dos modelos é livre). */
+var FUNCOES_SEED = {
+  MOD: ['Carpinteiro', 'Pedreiro', 'Ajudante', 'Montador', 'Eletricista',
+    'Armador', 'Operador de munck', 'Topógrafo', 'Motorista'],
+  MOI: ['Engenheiro Eletricista', 'Técnico de Segurança do Trabalho',
+    'Técnico de Meio Ambiente/Qualidade', 'Supervisor de obra',
+    'Encarregado Civil', 'Encarregado Montagem', 'Auxiliar Administrativo',
+    'Auxiliar de Limpeza', 'Almoxarife'],
+  EQUIP: ['Retroescavadeira', 'Caminhão Caçamba', 'Perfuratriz',
+    'Caminhão Munck', 'Ônibus', 'Carro Apoio', 'Mini Escavadeira',
+    'Rolo Compactador', 'Escavadeira Hidráulica', 'Prancha']
+};
+var HIST_CATS = [
+  { key: 'MOD', label: 'Mão de Obra Direta (MOD)' },
+  { key: 'MOI', label: 'Mão de Obra Indireta (MOI)' },
+  { key: 'EQUIP', label: 'Equipamentos' }
+];
+function projectKeyOf(model) {
+  return (model.name || '') + '|' + (model.fileName || '');
+}
+function weekKeyOf(date) { return dateToISO(date); }
+function emptyWeek() {
+  var ef = {};
+  HIST_CATS.forEach(function (c) {
+    ef[c.key] = {
+      funcoes: FUNCOES_SEED[c.key].map(function (n) { return { nome: n, prev: '', real: '' }; })
+    };
+  });
+  return { pontos: [], fatos: '', ssma: '', clima: {}, efetivo: ef };
+}
+function emptyEntries() {
+  return {
+    v: 1,
+    meta: { contrato: '', contratada: '', etapa: '', responsavel: '' },
+    economico: { plan: null, real: null, capexOrcado: null, capexForecast: null },
+    rev: 0, weeks: {}, pendencias: [], acoes: [], desvios: {}, riscos: {},
+    marcosTendencia: {}, recursos: {},
+    reprog: { finishDate: '', points: {} },
+    subcontratadas: [], fotos: []
+  };
+}
+function normalizeEntries(e) {
+  var base = emptyEntries();
+  if (!e || typeof e !== 'object') return base;
+  base.meta = Object.assign(base.meta, e.meta || {});
+  base.economico = Object.assign(base.economico, e.economico || {});
+  base.rev = e.rev || 0;
+  base.weeks = e.weeks || {};
+  base.pendencias = e.pendencias || [];
+  base.acoes = e.acoes || [];
+  base.desvios = e.desvios || {};
+  base.riscos = e.riscos || {};
+  base.marcosTendencia = e.marcosTendencia || {};
+  base.recursos = e.recursos || {};
+  base.reprog = Object.assign(base.reprog, e.reprog || {});
+  base.reprog.points = (e.reprog && e.reprog.points) || {};
+  base.subcontratadas = e.subcontratadas || [];
+  base.fotos = e.fotos || [];
+  return base;
+}
+function loadEntries(key) {
+  try {
+    if (typeof localStorage === 'undefined') return emptyEntries();
+    var raw = localStorage.getItem(ENTRIES_PREFIX + key);
+    return raw ? normalizeEntries(JSON.parse(raw)) : emptyEntries();
+  } catch (err) { return emptyEntries(); }
+}
+function saveEntries(key, entries) {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(ENTRIES_PREFIX + key, JSON.stringify(entries));
+    }
+  } catch (err) { /* cota cheia (fotos grandes): mantém em memória */ }
+}
+function getWeek(entries, wk) {
+  if (!entries.weeks[wk]) entries.weeks[wk] = emptyWeek();
+  var w = entries.weeks[wk];
+  if (!w.efetivo) w.efetivo = emptyWeek().efetivo;
+  HIST_CATS.forEach(function (c) {
+    if (!w.efetivo[c.key]) w.efetivo[c.key] = emptyWeek().efetivo[c.key];
+  });
+  if (!w.clima) w.clima = {};
+  if (!w.pontos) w.pontos = [];
+  return w;
+}
+/* Totais do histograma: soma de todas as funções da classe na semana
+ * (o SUMIFS dos modelos: classe × série × semana, sem nível intermediário). */
+function efetivoTotals(catData) {
+  var p = 0, r = 0;
+  ((catData && catData.funcoes) || []).forEach(function (f) {
+    p += numOr(f.prev); r += numOr(f.real);
+  });
+  return { prev: p, real: r };
+}
+
+/* Janela da Programação Quinzenal: a semana da data de status + a próxima. */
+function fortnightWindow(statusDate) {
+  var start = weekStartMonday(statusDate);
+  return { start: start, mid: addDays(start, 7), end: addDays(start, 13) };
+}
+/* Período efetivo de uma atividade p/ exibição (resumo usa o roll-up). */
+function activitySpan(act, metrics) {
+  var info = (metrics && metrics.perActivity[act.uid]) || {};
+  return {
+    start: act.start || act._rollupStart || null,
+    finish: act.finish || act._rollupFinish || null,
+    baselineStart: act.baselineStart || null,
+    baselineFinish: act.baselineFinish || null,
+    real: act.isSummary ? info.realPct : act.percent
+  };
+}
+function overlapsWindow(act, metrics, win) {
+  var s = activitySpan(act, metrics);
+  if (act.isMilestone) {
+    var d = s.finish || s.start;
+    return !!d && toDay(d) >= win.start && toDay(d) <= win.end;
+  }
+  if (!s.start || !s.finish) return false;
+  return toDay(s.finish) >= win.start && toDay(s.start) <= win.end;
 }
 
 /* ============================ Renderização ============================ */
@@ -1144,6 +1568,717 @@ function renderActivityDetail(model, metrics, uid) {
     '</dl></div>';
 }
 
+/* ==================== Fase B — renderização ==================== */
+
+/* Chip de farol com as cores oficiais das grades PS / status. */
+function farolChip(st) {
+  if (!st) return '<span class="muted">—</span>';
+  var bg = st.key === 'ok' || st.key === 'concluido' ? PS_FAROL.ok
+    : st.key === 'adiantado' ? PS_FAROL.adiantado : PS_FAROL.atrasado;
+  var fg = st.key === 'ok' || st.key === 'concluido' ? '#1f3864' : '#fff';
+  return '<span class="farol" style="background:' + bg + ';color:' + fg + '">' +
+    esc(st.label) + '</span>';
+}
+
+/* Caminho SVG suavizado (Catmull-Rom → Bézier), como o smooth dos gráficos
+ * do Relatório Semanal (chart4: linhas do acumulado com smooth=1). */
+function smoothPath(pts) {
+  if (pts.length < 2) return '';
+  var d = 'M' + pts[0][0].toFixed(1) + ',' + pts[0][1].toFixed(1);
+  for (var i = 0; i < pts.length - 1; i++) {
+    var p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1],
+      p3 = pts[Math.min(pts.length - 1, i + 2)];
+    var c1x = p1[0] + (p2[0] - p0[0]) / 6, c1y = p1[1] + (p2[1] - p0[1]) / 6;
+    var c2x = p2[0] - (p3[0] - p1[0]) / 6, c2y = p2[1] - (p3[1] - p1[1]) / 6;
+    d += 'C' + c1x.toFixed(1) + ',' + c1y.toFixed(1) + ' ' + c2x.toFixed(1) + ',' +
+      c2y.toFixed(1) + ' ' + p2[0].toFixed(1) + ',' + p2[1].toFixed(1);
+  }
+  return d;
+}
+
+/* Curva S completa da Fase B, na linguagem gráfica do Relatório Semanal
+ * (chart4/DADOS): barras claras do período ao fundo (escala 0–40%, como o
+ * eixo secundário do original), linhas do acumulado suavizadas de 2,5 px,
+ * marcadores círculo no Previsto, legenda embaixo, grade só horizontal.
+ * Cores adaptadas à paleta oficial: previsto = dourado, realizado = verde,
+ * reprogramado = sálvia tracejado, tendência = verde tracejado. */
+function renderCurveFull(model, metrics, reprog, opts) {
+  opts = opts || {};
+  var data = buildCurveData(model, metrics, reprog);
+  if (!data.length) return '<p class="muted">Curva S indisponível para este arquivo.</p>';
+  var W = 880, H = opts.mini ? 240 : 360, padL = 46, padR = 16, padT = 18, padB = 38;
+  var iw = W - padL - padR, ih = H - padT - padB;
+  var t0 = data[0].date.getTime(), t1 = data[data.length - 1].date.getTime();
+  if (t1 <= t0) t1 = t0 + DAY_MS;
+  function X(d) { return padL + ((d.getTime() - t0) / (t1 - t0)) * iw; }
+  function Y(v) { return padT + ih - (clamp(v, 0, 100) / 100) * ih; }
+  function YP(v) { return padT + ih - (clamp(v, 0, 40) / 40) * ih; } // período: eixo 0–40%
+  var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" class="curve" role="img" aria-label="Curva S">';
+  for (var g = 0; g <= 100; g += 25) {
+    s += '<line x1="' + padL + '" y1="' + Y(g) + '" x2="' + (W - padR) + '" y2="' + Y(g) + '" class="grid"/>';
+    s += '<text x="' + (padL - 6) + '" y="' + (Y(g) + 4) + '" class="axis" text-anchor="end">' + g + '%</text>';
+  }
+  var seenMonths = {};
+  data.forEach(function (p) {
+    var key = p.date.getUTCFullYear() + '-' + p.date.getUTCMonth();
+    if (seenMonths[key]) return;
+    seenMonths[key] = true;
+    var label = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'][p.date.getUTCMonth()] +
+      '/' + String(p.date.getUTCFullYear()).slice(2);
+    s += '<text x="' + X(p.date) + '" y="' + (H - 12) + '" class="axis" text-anchor="middle">' + label + '</text>';
+  });
+  // barras do período (fundo): diferenças semanais do acumulado
+  var bw = Math.max(3, (iw / Math.max(data.length, 1)) * 0.62);
+  for (var i = 1; i < data.length; i++) {
+    var prevP = data[i - 1], curP = data[i];
+    if (curP.planned !== null && prevP.planned !== null) {
+      var pp = curP.planned - prevP.planned;
+      if (pp > 0) s += '<rect x="' + (X(curP.date) - bw / 2).toFixed(1) + '" y="' + YP(pp).toFixed(1) +
+        '" width="' + bw.toFixed(1) + '" height="' + (YP(0) - YP(pp)).toFixed(1) + '" class="bar-period-planned"/>';
+    }
+    if (curP.realized !== null && prevP.realized !== null) {
+      var pr = curP.realized - prevP.realized;
+      if (pr > 0) s += '<rect x="' + (X(curP.date) - bw / 2 + 1).toFixed(1) + '" y="' + YP(pr).toFixed(1) +
+        '" width="' + Math.max(2, bw - 2).toFixed(1) + '" height="' + (YP(0) - YP(pr)).toFixed(1) + '" class="bar-period-realized"/>';
+    }
+  }
+  function linePath(key, smooth) {
+    var pts = data.filter(function (p) { return p[key] !== null && p[key] !== undefined; })
+      .map(function (p) { return [X(p.date), Y(p[key])]; });
+    if (pts.length < 2) return '';
+    var d = smooth ? smoothPath(pts)
+      : 'M' + pts.map(function (pt) { return pt[0].toFixed(1) + ',' + pt[1].toFixed(1); }).join('L');
+    return '<path d="' + d + '" class="line-' + key + '" fill="none"/>';
+  }
+  s += linePath('planned', true);
+  s += linePath('reprog', false); // reprogramado: segmentos retos (instância real: smooth=0)
+  s += linePath('realized', true);
+  // marcadores círculo no Previsto (como o chart4)
+  data.forEach(function (p) {
+    if (p.planned !== null && p.planned !== undefined) {
+      s += '<circle cx="' + X(p.date).toFixed(1) + '" cy="' + Y(p.planned).toFixed(1) + '" r="3.2" class="dot-planned"/>';
+    }
+  });
+  if (metrics.tendenciaDate && metrics.realPct !== null) {
+    s += '<line x1="' + X(metrics.statusDate) + '" y1="' + Y(metrics.realPct) + '" x2="' +
+      X(metrics.tendenciaDate) + '" y2="' + Y(100) + '" class="line-trend"/>';
+  }
+  var sdX = X(metrics.statusDate);
+  if (sdX >= padL && sdX <= W - padR) {
+    s += '<line x1="' + sdX + '" y1="' + padT + '" x2="' + sdX + '" y2="' + (padT + ih) + '" class="line-status"/>';
+    s += '<text x="' + sdX + '" y="' + (padT - 5) + '" class="axis" text-anchor="middle">status ' +
+      fmtDate(metrics.statusDate) + '</text>';
+    if (metrics.realPct !== null) {
+      s += '<circle cx="' + sdX + '" cy="' + Y(metrics.realPct) + '" r="4" class="dot-realized"/>';
+    }
+  }
+  s += '</svg>';
+  s += '<div class="legend">' +
+    ((metrics.hasBaseline || metrics.partialBaseline)
+      ? '<span><i class="sw planned"></i>Previsto acumulado (baseline)</span>' : '') +
+    '<span><i class="sw reprog"></i>Reprogramado acumulado</span>' +
+    '<span><i class="sw realized"></i>Realizado acumulado</span>' +
+    (metrics.tendenciaDate ? '<span><i class="sw trend"></i>Tendência</span>' : '') +
+    '<span><i class="sw bar-period-planned"></i>Previsto no período</span>' +
+    '<span><i class="sw bar-period-realized"></i>Realizado no período</span></div>';
+  return s;
+}
+
+/* Gráfico de colunas agrupadas (linguagem dos histogramas do Relatório:
+ * Prev. × Real. por semana, contorno escuro fino, grade horizontal). */
+function renderBarChartSVG(pairs) {
+  if (!pairs.length) return '<p class="muted">Sem lançamentos de efetivo ainda. Lance a primeira semana abaixo.</p>';
+  var W = 880, H = 250, padL = 40, padR = 12, padT = 14, padB = 34;
+  var iw = W - padL - padR, ih = H - padT - padB;
+  var max = 0;
+  pairs.forEach(function (p) { max = Math.max(max, p.prev || 0, p.real || 0); });
+  max = max <= 0 ? 1 : Math.ceil(max * 1.15);
+  function Y(v) { return padT + ih - (v / max) * ih; }
+  var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" class="curve" role="img" aria-label="Histograma">';
+  var steps = 4;
+  for (var i = 0; i <= steps; i++) {
+    var gv = Math.round((max / steps) * i);
+    s += '<line x1="' + padL + '" y1="' + Y(gv) + '" x2="' + (W - padR) + '" y2="' + Y(gv) + '" class="grid"/>';
+    s += '<text x="' + (padL - 6) + '" y="' + (Y(gv) + 4) + '" class="axis" text-anchor="end">' + gv + '</text>';
+  }
+  var slot = iw / pairs.length;
+  var bw = Math.min(26, slot * 0.32);
+  pairs.forEach(function (p, idx) {
+    var cx = padL + slot * idx + slot / 2;
+    if (p.prev) s += '<rect x="' + (cx - bw - 1).toFixed(1) + '" y="' + Y(p.prev).toFixed(1) +
+      '" width="' + bw.toFixed(1) + '" height="' + (Y(0) - Y(p.prev)).toFixed(1) + '" class="bar-prev"/>';
+    if (p.real) s += '<rect x="' + (cx + 1).toFixed(1) + '" y="' + Y(p.real).toFixed(1) +
+      '" width="' + bw.toFixed(1) + '" height="' + (Y(0) - Y(p.real)).toFixed(1) + '" class="bar-real"/>';
+    s += '<text x="' + cx + '" y="' + (H - 18) + '" class="axis" text-anchor="middle">' + esc(p.label) + '</text>';
+    s += '<text x="' + cx + '" y="' + (H - 5) + '" class="axis" text-anchor="middle">' +
+      (p.prev || 0) + ' × ' + (p.real || 0) + '</text>';
+  });
+  s += '</svg><div class="legend"><span><i class="sw bar-prev"></i>Previsto</span>' +
+    '<span><i class="sw bar-real"></i>Realizado</span></div>';
+  return s;
+}
+
+/* ==================== Aba One Page (principal) ==================== */
+function renderOnePage(model, metrics, entries) {
+  var m = metrics, e = entries;
+  var wk = weekKeyOf(m.statusDate);
+  var week = getWeek(e, wk);
+  var win = fortnightWindow(m.statusDate);
+  var weekNo = weekNumberAt(m.inicioProjeto, m.statusDate);
+  var disc = disciplineRows(model, m, e.reprog);
+  var econ = e.economico;
+  var econAder = (econ.plan && econ.real !== null && econ.real !== undefined && econ.plan > 0)
+    ? (econ.real / econ.plan) * 100 : null;
+  var pfm = (m.adherence !== null && econAder !== null)
+    ? pfmNote(m.adherence / 100, econAder / 100) : null;
+  var farolFis = farolFisico(m.realPct, m.plannedPct);
+  var diasPerc = (m.inicioProjeto)
+    ? Math.max(0, Math.round((toDay(m.statusDate) - toDay(m.inicioProjeto)) / DAY_MS)) : null;
+  var refEnd = m.tendenciaDate || m.entregaPrevista;
+  var diasConcl = refEnd ? Math.round((toDay(refEnd) - toDay(m.statusDate)) / DAY_MS) : null;
+
+  var h = '<div class="onepage">';
+  // Bloco 1 — Cabeçalho
+  h += '<section class="op-head"><div><h2>' + esc(model.name) + '</h2>' +
+    '<p class="muted">' +
+    (e.meta.contrato ? 'Contrato ' + esc(e.meta.contrato) + ' · ' : '') +
+    (e.meta.contratada ? 'Contratada: ' + esc(e.meta.contratada) + ' · ' : '') +
+    (e.meta.etapa ? 'Etapa: ' + esc(e.meta.etapa) + ' · ' : '') +
+    'Semana ' + (weekNo || '—') + ' (' + fmtDate(win.start) + ' a ' + fmtDate(addDays(win.start, 6)) + ')' +
+    ' · Atualizado em ' + fmtDate(new Date()) + '</p></div>' +
+    (pfm !== null
+      ? '<div class="op-pfm"><span class="pfm-note pfm-' + pfm + '">' + pfm + '</span>' +
+        '<small>PFM · ' + PFM_LABELS[pfm] + '</small></div>'
+      : '<div class="op-pfm"><span class="pfm-note pfm-none">—</span>' +
+        '<small>PFM (lance o avanço econômico)</small></div>') +
+    '</section>';
+
+  // Blocos 3, 5, 6 — cards físicos/prazo/econômico (+ farol físico no bloco 3)
+  h += '<div class="cards">' +
+    '<div class="card"><span class="card-title">Avanço físico (BL × Real)</span>' +
+    '<span class="card-value">' + fmtPct(m.plannedPct) + ' <span class="vs">×</span> ' + fmtPct(m.realPct) + '</span>' +
+    '<small>aderência ' + fmtPct(m.adherence) + ' · desvio ' + fmtPP(m.deviationPP) + '</small>' +
+    '<div class="op-farol">' + farolChip(farolFis) + '</div></div>' +
+    '<div class="card"><span class="card-title">Prazo</span>' +
+    '<span class="card-value">' + fmtDate(refEnd) + '</span>' +
+    '<small>início ' + fmtDate(m.inicioProjeto) + ' · contratual ' + fmtDate(m.contractualDate) +
+    '<br>prevista ' + fmtDate(m.entregaPrevista) +
+    (m.tendenciaDate ? ' · tendência ' + fmtDate(m.tendenciaDate) : '') +
+    '<br>' + (diasPerc !== null ? diasPerc + ' dias percorridos' : '') +
+    (diasConcl !== null ? ' · ' + diasConcl + ' dias para concluir' : '') + '</small></div>' +
+    '<div class="card"><span class="card-title">Avanço econômico</span>' +
+    (econ.plan !== null && econ.plan !== undefined
+      ? '<span class="card-value">' + fmtPct(econAder) + '</span>' +
+        '<small>plan. ' + fmtMoney(econ.plan) + ' · real ' + fmtMoney(econ.real) +
+        '<br>CapEx orçado ' + fmtMoney(econ.capexOrcado) + ' · forecast ' + fmtMoney(econ.capexForecast) + '</small>'
+      : '<span class="card-value">—</span><small>não lançado — preencha em "Dados da semana e do projeto" abaixo</small>') +
+    '</div></div>';
+
+  // Bloco 4 — Curva S mini
+  h += '<h3>Curva S</h3>' + renderCurveFull(model, m, e.reprog, { mini: true });
+
+  // Bloco 7 — Principais marcos
+  var mileRows = m.milestones.map(function (a) {
+    var tend = e.marcosTendencia[a.uid] ? isoToDate(e.marcosTendencia[a.uid]) : a.finish;
+    var diff = (a.baselineFinish && tend)
+      ? Math.round((toDay(tend) - toDay(a.baselineFinish)) / DAY_MS) : null;
+    var st = diff === null ? null
+      : diff > 3 ? { key: 'atrasado', label: 'Atrasado' }
+      : diff < 0 ? { key: 'adiantado', label: 'Adiantado' } : { key: 'ok', label: 'No Prazo' };
+    return '<tr><td>◆ ' + esc(a.name) + '</td><td>' + fmtDate(a.baselineFinish) + '</td>' +
+      '<td><input type="date" class="mini-input" data-marco-tend="' + esc(a.uid) + '" value="' +
+      (e.marcosTendencia[a.uid] || dateToISO(a.finish)) + '"></td>' +
+      '<td>' + (a.percent >= 100 ? fmtDate(a.actualFinish || a.finish) : '—') + '</td>' +
+      '<td>' + farolChip(st) + (diff !== null ? ' <small>' + (diff > 0 ? '+' : '') + diff + ' d</small>' : '') + '</td></tr>';
+  }).join('');
+  h += '<h3>Principais marcos</h3>' + (mileRows
+    ? '<div class="table-wrap"><table class="schedule op-table"><thead><tr><th>Marco</th><th>Data base</th>' +
+      '<th>Tendência</th><th>Real</th><th>Status</th></tr></thead><tbody>' + mileRows + '</tbody></table></div>'
+    : '<p class="muted">Sem marcos no cronograma importado.</p>');
+
+  // Bloco 8 — Resumo por disciplina
+  var discRows = disc.rows.map(function (r) {
+    return '<tr' + (r.needsPlan ? ' class="row-late"' : '') + '><td>' + esc(r.name) + '</td>' +
+      '<td class="num">' + fmtPct(r.planned) + '</td><td class="num">' + fmtPct(r.real) + '</td>' +
+      '<td class="num">' + fmtPP(r.deviationPP) + '</td><td>' + farolChip(r.farol) + '</td>' +
+      '<td>' + (r.needsPlan ? '<span class="plan-tag">PLANO DE AÇÃO</span>' : '—') + '</td></tr>';
+  }).join('');
+  h += '<h3>Resumo por disciplina</h3><div class="table-wrap"><table class="schedule op-table">' +
+    '<thead><tr><th>Disciplina / Frente</th><th class="num">% Prev.</th><th class="num">% Real</th>' +
+    '<th class="num">Desvio</th><th>Farol</th><th></th></tr></thead><tbody>' + discRows + '</tbody></table></div>';
+
+  // Blocos 9 + 10 — Pontos de atenção e Plano de ação (resumo)
+  var lateActs = m.leaves.filter(function (a) {
+    return m.perActivity[a.uid] && m.perActivity[a.uid].late;
+  });
+  var autoPontos = lateActs.slice(0, 5).map(function (a) {
+    var dz = e.desvios[a.uid] || {};
+    return 'Atividade atrasada: ' + a.name + (dz.causa ? ' (' + dz.causa + ')' : '');
+  });
+  var counters = acaoCounters(e.acoes);
+  var acoesTop = e.acoes.slice(0, 5).map(function (a) {
+    var st = acaoStatus(a);
+    return '<tr><td>' + esc(a.acao) + '</td><td>' + esc(a.responsavel || '') + '</td>' +
+      '<td>' + (st ? farolChip(st === 'No prazo' ? { key: 'ok', label: st }
+        : st === 'Concluída' ? { key: 'concluido', label: st }
+        : st === 'Atrasada' ? { key: 'atrasado', label: st } : { key: 'ok', label: st }) : '—') + '</td></tr>';
+  }).join('');
+  h += '<div class="op-cols"><div><h3>Pontos de atenção</h3>' +
+    ((week.pontos.length || autoPontos.length)
+      ? '<ul class="op-list">' + week.pontos.map(function (p) { return '<li>' + esc(p) + '</li>'; }).join('') +
+        autoPontos.map(function (p) { return '<li class="muted">' + esc(p) + '</li>'; }).join('') + '</ul>'
+      : '<p class="muted">Nenhum ponto lançado nesta semana.</p>') +
+    (week.fatos ? '<p><strong>Fatos relevantes:</strong> ' + esc(week.fatos) + '</p>' : '') +
+    '</div><div><h3>Plano de ação</h3>' +
+    '<p class="op-counters"><span class="cnt cnt-late">' + counters['Atrasada'] + ' atrasadas</span>' +
+    '<span class="cnt cnt-ok">' + counters['No prazo'] + ' no prazo</span>' +
+    '<span class="cnt cnt-done">' + counters['Concluída'] + ' concluídas</span>' +
+    '<span class="cnt">total ' + counters.total + '</span></p>' +
+    (acoesTop ? '<table class="schedule op-table"><tbody>' + acoesTop + '</tbody></table>'
+      : '<p class="muted">Nenhuma ação cadastrada — aba Pendências.</p>') +
+    '</div></div>';
+
+  // Blocos 11 + 12 — Recursos e clima
+  var totMOD = efetivoTotals(week.efetivo.MOD), totMOI = efetivoTotals(week.efetivo.MOI),
+    totEQ = efetivoTotals(week.efetivo.EQUIP);
+  var totTER = e.subcontratadas.reduce(function (s, x) { return s + numOr(x.efetivo); }, 0);
+  function resBar(label, t) {
+    var mx = Math.max(t.prev, t.real, 1);
+    return '<div class="res-row"><span>' + label + '</span>' +
+      '<div class="res-bars"><div class="res-bar prev" style="width:' + (t.prev / mx * 100).toFixed(0) + '%"></div>' +
+      '<div class="res-bar real" style="width:' + (t.real / mx * 100).toFixed(0) + '%"></div></div>' +
+      '<small>' + t.prev + ' × ' + t.real + '</small></div>';
+  }
+  var climaDias = [];
+  var totalChuva = 0, diasChuva = 0;
+  for (var ci = 0; ci < 7; ci++) {
+    var cday = addDays(win.start, ci);
+    var mm = numOr(week.clima[dateToISO(cday)]);
+    totalChuva += mm; if (mm > 0) diasChuva++;
+    climaDias.push('<td><small>' + ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'][ci] + ' ' +
+      fmtDate(cday).slice(0, 5) + '</small><br>' + (mm ? mm + ' mm' : '—') + '</td>');
+  }
+  h += '<div class="op-cols"><div><h3>Recursos da semana (prev. × real)</h3>' +
+    resBar('MOD', totMOD) + resBar('MOI', totMOI) + resBar('Equipamentos', totEQ) +
+    '<p class="muted">Terceirizadas: ' + totTER + ' pessoas mobilizadas (aba Histogramas)</p></div>' +
+    '<div><h3>Clima da semana</h3><table class="clima"><tr>' + climaDias.join('') + '</tr></table>' +
+    '<p class="muted">Total ' + totalChuva.toFixed(1).replace('.', ',') + ' mm · ' +
+    diasChuva + ' dia(s) com chuva</p></div></div>';
+
+  // Bloco 13 — Fotos; Bloco 14 — SSMA
+  h += '<div class="op-cols"><div><h3>Fotos da semana</h3><div class="op-fotos">' +
+    e.fotos.map(function (f, i) {
+      return '<figure><img src="' + f + '" alt="Foto da obra ' + (i + 1) + '">' +
+        '<button type="button" class="btn-mini" data-action="foto-del" data-idx="' + i + '">remover</button></figure>';
+    }).join('') +
+    (e.fotos.length < 2
+      ? '<button type="button" class="btn-secondary" data-action="foto-add">Adicionar foto</button>' : '') +
+    '</div></div>' +
+    '<div><h3>SSMA</h3>' + (week.ssma
+      ? '<p>' + esc(week.ssma) + '</p>'
+      : '<p class="muted">Sem registro de SSMA nesta semana (campo opcional, em "Dados da semana").</p>') +
+    '</div></div>';
+
+  // Bloco 15 — Programação da próxima semana (semana 2 da quinzenal)
+  var nextActs = m.leaves.filter(function (a) {
+    return overlapsWindow(a, m, { start: win.mid, end: win.end });
+  }).slice(0, 8);
+  var riscoOpts = [['', '—'], ['baixo', 'Baixo risco'], ['moderado', 'Risco moderado'], ['alto', 'Alto risco']];
+  var nextRows = nextActs.map(function (a) {
+    var risco = e.riscos[a.uid] || '';
+    return '<tr><td>' + esc(a.name) + '</td><td>' + esc(a.groupName || '') + '</td>' +
+      '<td>' + fmtDate(a.start) + '</td><td><select class="mini-input" data-risco="' + esc(a.uid) + '">' +
+      riscoOpts.map(function (o) {
+        return '<option value="' + o[0] + '"' + (risco === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+      }).join('') + '</select></td></tr>';
+  }).join('');
+  h += '<h3>Programação da próxima semana</h3>' + (nextRows
+    ? '<div class="table-wrap"><table class="schedule op-table"><thead><tr><th>Atividade</th><th>Frente</th>' +
+      '<th>Início</th><th>Farol de risco</th></tr></thead><tbody>' + nextRows + '</tbody></table></div>' +
+      '<p class="muted">Detalhe completo na aba Programação Quinzenal.</p>'
+    : '<p class="muted">Sem atividades previstas para a próxima semana.</p>');
+
+  // Lançamentos — dados da semana e do projeto (editor da One Page)
+  var dayNames = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
+  var climaInputs = '';
+  for (var cj = 0; cj < 7; cj++) {
+    var cday2 = addDays(win.start, cj);
+    var iso2 = dateToISO(cday2);
+    climaInputs += '<label>' + dayNames[cj] + ' ' + fmtDate(cday2).slice(0, 5) +
+      '<input type="number" min="0" step="0.1" data-clima="' + iso2 + '" value="' +
+      (week.clima[iso2] !== undefined ? esc(week.clima[iso2]) : '') + '"></label>';
+  }
+  h += '<details class="op-editor"><summary>Dados da semana e do projeto (lançamentos)</summary>' +
+    '<div class="form-grid">' +
+    '<label>Contrato nº<input type="text" data-bind="meta.contrato" value="' + esc(e.meta.contrato) + '"></label>' +
+    '<label>Contratada<input type="text" data-bind="meta.contratada" value="' + esc(e.meta.contratada) + '"></label>' +
+    '<label>Etapa atual<input type="text" data-bind="meta.etapa" value="' + esc(e.meta.etapa) + '"></label>' +
+    '<label>Elaborado por<input type="text" data-bind="meta.responsavel" value="' + esc(e.meta.responsavel) + '"></label>' +
+    '<label>Econômico — planejado (R$)<input type="number" step="0.01" data-bind="economico.plan" value="' +
+    (e.economico.plan !== null && e.economico.plan !== undefined ? e.economico.plan : '') + '"></label>' +
+    '<label>Econômico — real (R$)<input type="number" step="0.01" data-bind="economico.real" value="' +
+    (e.economico.real !== null && e.economico.real !== undefined ? e.economico.real : '') + '"></label>' +
+    '<label>CapEx orçado (R$)<input type="number" step="0.01" data-bind="economico.capexOrcado" value="' +
+    (e.economico.capexOrcado !== null && e.economico.capexOrcado !== undefined ? e.economico.capexOrcado : '') + '"></label>' +
+    '<label>CapEx forecast (R$)<input type="number" step="0.01" data-bind="economico.capexForecast" value="' +
+    (e.economico.capexForecast !== null && e.economico.capexForecast !== undefined ? e.economico.capexForecast : '') + '"></label>' +
+    '</div>' +
+    '<label class="form-wide">Pontos de atenção (um por linha)<textarea rows="3" data-week-bind="pontos-text">' +
+    esc(week.pontos.join('\n')) + '</textarea></label>' +
+    '<label class="form-wide">Fatos relevantes da semana<textarea rows="2" data-week-bind="fatos">' +
+    esc(week.fatos) + '</textarea></label>' +
+    '<label class="form-wide">SSMA (indicador/registro da semana)<textarea rows="2" data-week-bind="ssma">' +
+    esc(week.ssma) + '</textarea></label>' +
+    '<fieldset class="clima-edit"><legend>Pluviometria da semana (mm por dia)</legend>' +
+    '<div class="form-grid clima-grid">' + climaInputs + '</div></fieldset>' +
+    '<p class="muted">Tudo fica salvo neste navegador. Use Exportar/Importar (barra superior) ' +
+    'para levar os lançamentos a outro computador.</p></details>';
+
+  // Bloco 16 — Rodapé
+  h += '<p class="op-foot">Elaborado por: ' + esc(e.meta.responsavel || '—') +
+    ' · Revisão ' + (e.rev || 0) + ' · Emissão: ' + fmtDate(new Date()) +
+    ' · Semana ' + (weekNo || '—') + ' · CZZ - Gestão</p>' +
+    '<p class="no-print"><button type="button" class="btn-primary" data-action="print-onepage">' +
+    'Imprimir One Page (relatório semanal)</button> ' +
+    '<button type="button" class="btn-secondary" data-action="bump-rev">Registrar revisão</button></p>';
+  h += '</div>';
+  return h;
+}
+
+/* ==================== Aba Curva S ==================== */
+function renderCurveTab(model, metrics, entries) {
+  var m = metrics, e = entries;
+  var data = buildCurveData(model, m, e.reprog);
+  var disc = disciplineRows(model, m, e.reprog);
+  var desvioReprog = (disc.reprogStatus !== null && m.realPct !== null)
+    ? m.realPct - disc.reprogStatus : null;
+  var h = '<h2>Curva S — previsto × reprogramado × realizado</h2>' +
+    '<p class="muted">Desvio contra a baseline (P0): <strong>' + fmtPP(m.deviationPP) + '</strong>' +
+    ' · Desvio contra o reprogramado: <strong>' + fmtPP(desvioReprog) + '</strong>' +
+    ' · Aderência: <strong>' + fmtPct(m.adherence) + '</strong></p>' +
+    renderCurveFull(model, m, e.reprog, {});
+  // Tabela DADOS (acumulados lançados → períodos calculados)
+  var rows = data.map(function (p, i) {
+    var pp = (i > 0 && p.planned !== null && data[i - 1].planned !== null)
+      ? p.planned - data[i - 1].planned : null;
+    var pr = (i > 0 && p.realized !== null && data[i - 1].realized !== null)
+      ? p.realized - data[i - 1].realized : null;
+    return '<tr><td>' + fmtDate(p.date) + '</td><td class="num">' + fmtPct(p.planned) + '</td>' +
+      '<td class="num">' + fmtPct(p.reprog) + '</td><td class="num">' + fmtPct(p.realized) + '</td>' +
+      '<td class="num">' + fmtPct(pp) + '</td><td class="num">' + fmtPct(pr) + '</td></tr>';
+  }).join('');
+  h += '<h3>Dados da curva (acumulado)</h3><div class="table-wrap"><table class="schedule">' +
+    '<thead><tr><th>Data</th><th class="num">Previsto acum.</th><th class="num">Reprogramado acum.</th>' +
+    '<th class="num">Realizado acum.</th><th class="num">Previsto período</th>' +
+    '<th class="num">Realizado período</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+  // Editor da reprogramação
+  var rp = generateReprogramPoints(model, m, e.reprog);
+  var pointRows = data.map(function (p) {
+    var iso = dateToISO(p.date);
+    var gen = rp.length ? reprogrammedAt(rp, p.date) : null;
+    return '<tr><td>' + fmtDate(p.date) + '</td><td class="num">' +
+      (gen !== null ? fmtPct(gen) : '—') + '</td>' +
+      '<td><input type="number" min="0" max="100" step="0.1" class="mini-input" data-reprog-point="' +
+      iso + '" value="' + (e.reprog.points[iso] !== undefined ? esc(e.reprog.points[iso]) : '') +
+      '" placeholder="auto"></td></tr>';
+  }).join('');
+  h += '<h3>Reprogramação</h3><div class="form-grid">' +
+    '<label>Término reprogramado<input type="date" data-bind="reprog.finishDate" value="' +
+    esc(e.reprog.finishDate || '') + '"></label>' +
+    '<div><button type="button" class="btn-secondary" data-action="gen-reprog">Usar a tendência como término</button> ' +
+    '<button type="button" class="btn-secondary" data-action="clear-reprog">Limpar pontos lançados</button></div></div>' +
+    '<p class="muted">Sem pontos lançados, a série reprogramada cola no realizado até a data de status ' +
+    'e avança até 100% no término reprogramado. Lançar um ponto substitui a geração naquela data.</p>' +
+    (pointRows ? '<div class="table-wrap"><table class="schedule"><thead><tr><th>Data</th>' +
+      '<th class="num">Gerado</th><th>Lançado (%)</th></tr></thead><tbody>' + pointRows +
+      '</tbody></table></div>' : '');
+  return h;
+}
+
+/* ==================== Aba Previsto × Realizado e Desvio ==================== */
+function renderDeviationTab(model, metrics, entries, devFilter) {
+  var m = metrics, e = entries;
+  var disc = disciplineRows(model, m, e.reprog);
+  var h = '<h2>Previsto × Realizado e Desvio</h2>' +
+    '<p class="muted">Dupla linha de base: desvio contra o P0 (baseline) e contra o reprogramado. ' +
+    'Desvio ≤ −2 p.p. por disciplina exige <strong>PLANO DE AÇÃO</strong> (regra do Resumo).</p>';
+  var drows = disc.rows.map(function (r) {
+    return '<tr' + (r.needsPlan ? ' class="row-late"' : '') + '><td>' + esc(r.name) + '</td>' +
+      '<td class="num">' + fmtPct(r.planned) + '</td><td class="num">' + fmtPct(r.real) + '</td>' +
+      '<td class="num">' + fmtPP(r.deviationPP) + '</td>' +
+      '<td class="num">' + fmtPct(r.reprogPrev) + '</td>' +
+      '<td class="num">' + fmtPP(r.deviationReprogPP) + '</td>' +
+      '<td>' + farolChip(r.farol) + '</td>' +
+      '<td>' + (r.needsPlan
+        ? '<span class="plan-tag">PLANO DE AÇÃO</span> <button type="button" class="btn-mini" ' +
+          'data-action="plan-from-disc" data-name="' + esc(r.name) + '">criar ação</button>'
+        : '—') + '</td></tr>';
+  }).join('');
+  h += '<h3>Por disciplina / frente</h3><div class="table-wrap"><table class="schedule">' +
+    '<thead><tr><th>Disciplina</th><th class="num">% Prev. (P0)</th><th class="num">% Real</th>' +
+    '<th class="num">Desvio P0</th><th class="num">% Prev. Reprog.</th><th class="num">Desvio Reprog.</th>' +
+    '<th>Farol</th><th></th></tr></thead><tbody>' + drows + '</tbody></table></div>';
+
+  var leaves = m.leaves.filter(function (a) {
+    var info = m.perActivity[a.uid] || {};
+    if (devFilter === 'todas') return true;
+    return info.late || info.status === 'em-execucao';
+  }).sort(function (a, b) {
+    var da = (m.perActivity[a.uid] || {}).deviationPP, db = (m.perActivity[b.uid] || {}).deviationPP;
+    return (da === null || da === undefined ? 999 : da) - (db === null || db === undefined ? 999 : db);
+  });
+  var causaOpts = ['<option value="">Causa…</option>'].concat(CAUSAS_DESVIO.map(function (c) {
+    return '<option value="' + c[0] + '">' + c[0] + ' — ' + esc(c[1]) + '</option>';
+  })).join('');
+  var arows = leaves.slice(0, 200).map(function (a) {
+    var info = m.perActivity[a.uid] || {};
+    var st = psStatus(info.plannedPct, a.percent);
+    var dz = e.desvios[a.uid] || {};
+    return '<tr' + (info.late ? ' class="row-late"' : '') + '><td>' + esc(a.name) + '</td>' +
+      '<td>' + esc(a.groupName || '') + '</td>' +
+      '<td class="num">' + fmtPct(info.plannedPct) + '</td>' +
+      '<td class="num">' + fmtPct(a.percent) + '</td>' +
+      '<td class="num">' + fmtPP(info.deviationPP) + '</td>' +
+      '<td>' + farolChip(st) + '</td>' +
+      '<td><select class="mini-input" data-desvio-causa="' + esc(a.uid) + '">' +
+      causaOpts.replace('value="' + esc(dz.causa || '') + '"',
+        'value="' + esc(dz.causa || '') + '" selected') + '</select></td>' +
+      '<td><input type="text" class="mini-input wide" data-desvio-obs="' + esc(a.uid) +
+      '" value="' + esc(dz.obs || '') + '" placeholder="Problema/observação"></td></tr>';
+  }).join('');
+  h += '<h3>Por atividade</h3><div class="filters"><select id="dev-filter" aria-label="Filtro de atividades">' +
+    '<option value="atrasadas"' + (devFilter !== 'todas' ? ' selected' : '') + '>Atrasadas e em execução</option>' +
+    '<option value="todas"' + (devFilter === 'todas' ? ' selected' : '') + '>Todas as atividades-folha</option>' +
+    '</select><span class="muted">' + leaves.length + ' atividade(s) no filtro' +
+    (leaves.length > 200 ? ' (exibindo as 200 de maior desvio)' : '') + '</span></div>' +
+    '<div class="table-wrap"><table class="schedule"><thead><tr><th>Atividade</th><th>Frente</th>' +
+    '<th class="num">% Prev.</th><th class="num">% Real</th><th class="num">Desvio</th><th>Status</th>' +
+    '<th>Causa (C1–C13)</th><th>Problema / Observação</th></tr></thead><tbody>' +
+    (arows || '<tr><td colspan="8" class="muted center">Nenhuma atividade no filtro.</td></tr>') +
+    '</tbody></table></div>';
+  return h;
+}
+
+/* ==================== Aba Pendências (restrições + plano de ação) ==================== */
+function renderPendenciasTab(model, metrics, entries) {
+  var e = entries;
+  var disc = disciplineRows(model, metrics, e.reprog);
+  var needDisc = disc.rows.filter(function (r) { return r.needsPlan; });
+  var h = '<h2>Pendências e Plano de Ação</h2>';
+  if (needDisc.length) {
+    h += '<div class="warnings">' + needDisc.map(function (r) {
+      return '<p class="warn">Disciplina <strong>' + esc(r.name) + '</strong> com desvio de ' +
+        fmtPP(r.deviationPP) + ' — exige PLANO DE AÇÃO (regra ≤ −2 p.p.).</p>';
+    }).join('') + '</div>';
+  }
+  var statusOpts = ['Aberta', 'Em andamento', 'Concluída', 'Cancelada'];
+  var prows = e.pendencias.map(function (p, i) {
+    return '<tr><td><input type="text" class="mini-input wide" data-field="pendencias.tema" data-idx="' + i +
+      '" value="' + esc(p.tema || '') + '" placeholder="Tema / restrição"></td>' +
+      '<td><input type="date" class="mini-input" data-field="pendencias.prazo" data-idx="' + i +
+      '" value="' + esc(p.prazo || '') + '"></td>' +
+      '<td><select class="mini-input" data-field="pendencias.status" data-idx="' + i + '">' +
+      statusOpts.map(function (o) {
+        return '<option' + (p.status === o ? ' selected' : '') + '>' + o + '</option>';
+      }).join('') + '</select></td>' +
+      '<td><input type="text" class="mini-input wide" data-field="pendencias.anotacao" data-idx="' + i +
+      '" value="' + esc(p.anotacao || '') + '" placeholder="Última anotação"></td>' +
+      '<td><button type="button" class="btn-mini" data-action="del-pend" data-idx="' + i + '">excluir</button></td></tr>';
+  }).join('');
+  h += '<h3>Lista de pendências / restrições</h3>' +
+    '<div class="table-wrap"><table class="schedule"><thead><tr><th>Tema</th><th>Prazo</th>' +
+    '<th>Status</th><th>Última anotação</th><th></th></tr></thead><tbody>' +
+    (prows || '<tr><td colspan="5" class="muted center">Nenhuma pendência lançada.</td></tr>') +
+    '</tbody></table></div>' +
+    '<p><button type="button" class="btn-secondary" data-action="add-pend">Adicionar pendência</button></p>';
+
+  var counters = acaoCounters(e.acoes);
+  var arows = e.acoes.map(function (a, i) {
+    var st = acaoStatus(a);
+    var chip = st === 'Atrasada' ? farolChip({ key: 'atrasado', label: st })
+      : st === 'Concluída' ? farolChip({ key: 'concluido', label: st })
+      : st ? farolChip({ key: 'ok', label: st }) : '—';
+    return '<tr><td><input type="text" class="mini-input wide" data-field="acoes.acao" data-idx="' + i +
+      '" value="' + esc(a.acao || '') + '" placeholder="Ação / atividade"></td>' +
+      '<td><input type="text" class="mini-input" data-field="acoes.responsavel" data-idx="' + i +
+      '" value="' + esc(a.responsavel || '') + '"></td>' +
+      '<td><input type="date" class="mini-input" data-field="acoes.necessidade" data-idx="' + i +
+      '" value="' + esc(a.necessidade || '') + '"></td>' +
+      '<td><input type="date" class="mini-input" data-field="acoes.tendencia" data-idx="' + i +
+      '" value="' + esc(a.tendencia || '') + '"></td>' +
+      '<td><input type="date" class="mini-input" data-field="acoes.conclusao" data-idx="' + i +
+      '" value="' + esc(a.conclusao || '') + '"></td>' +
+      '<td><select class="mini-input" data-field="acoes.statusManual" data-idx="' + i + '">' +
+      '<option value="">automático</option>' +
+      '<option' + (a.statusManual === 'Cancelada' ? ' selected' : '') + '>Cancelada</option>' +
+      '<option' + (a.statusManual === 'Rotina' ? ' selected' : '') + '>Rotina</option></select></td>' +
+      '<td>' + chip + '</td>' +
+      '<td><button type="button" class="btn-mini" data-action="del-acao" data-idx="' + i + '">excluir</button></td></tr>';
+  }).join('');
+  h += '<h3>Plano de ação (controle de ações)</h3>' +
+    '<p class="op-counters"><span class="cnt cnt-late">' + counters['Atrasada'] + ' atrasadas</span>' +
+    '<span class="cnt cnt-ok">' + counters['No prazo'] + ' no prazo</span>' +
+    '<span class="cnt cnt-done">' + counters['Concluída'] + ' concluídas</span>' +
+    '<span class="cnt">' + counters['Cancelada'] + ' canceladas</span>' +
+    '<span class="cnt">' + counters['Rotina'] + ' de rotina</span>' +
+    '<span class="cnt">total ' + counters.total + '</span></p>' +
+    '<p class="muted">Status automático (Base e Matriz): com conclusão → Concluída; ' +
+    'necessidade ≥ tendência → No prazo; necessidade &lt; tendência → Atrasada.</p>' +
+    '<div class="table-wrap"><table class="schedule"><thead><tr><th>Ação</th><th>Responsável</th>' +
+    '<th>Necessidade</th><th>Tendência</th><th>Conclusão</th><th>Manual</th><th>Status</th><th></th></tr></thead><tbody>' +
+    (arows || '<tr><td colspan="8" class="muted center">Nenhuma ação cadastrada.</td></tr>') +
+    '</tbody></table></div>' +
+    '<p><button type="button" class="btn-secondary" data-action="add-acao">Adicionar ação</button></p>';
+  return h;
+}
+
+/* ==================== Aba Histogramas ==================== */
+function renderHistogramaTab(model, metrics, entries) {
+  var e = entries, m = metrics;
+  var wk = weekKeyOf(m.statusDate);
+  var week = getWeek(e, wk);
+  var weekKeys = Object.keys(e.weeks).sort();
+  var h = '<h2>Histogramas — efetivo por semana</h2>' +
+    '<p class="muted">Classificação (estudo dos modelos): efetivo de outra empresa é ' +
+    '<strong>Terceirizada</strong> e fica fora dos histogramas; no efetivo próprio, quem ' +
+    '<strong>executa</strong> o serviço é MOD e quem <strong>apoia/supervisiona</strong> é MOI. ' +
+    'Totais = soma das funções da classe na semana (o SUMIFS dos modelos).</p>';
+  HIST_CATS.forEach(function (cat) {
+    var pairs = weekKeys.map(function (k) {
+      var t = efetivoTotals(getWeek(e, k).efetivo[cat.key]);
+      return { label: fmtDate(isoToDate(k)).slice(0, 5), prev: t.prev, real: t.real };
+    });
+    h += '<h3>' + cat.label + '</h3>' + renderBarChartSVG(pairs);
+    var frows = week.efetivo[cat.key].funcoes.map(function (f, i) {
+      return '<tr><td><input type="text" class="mini-input wide" data-func-field="nome" data-cat="' +
+        cat.key + '" data-idx="' + i + '" value="' + esc(f.nome) + '"></td>' +
+        '<td><input type="number" min="0" class="mini-input num" data-func-field="prev" data-cat="' +
+        cat.key + '" data-idx="' + i + '" value="' + esc(f.prev) + '"></td>' +
+        '<td><input type="number" min="0" class="mini-input num" data-func-field="real" data-cat="' +
+        cat.key + '" data-idx="' + i + '" value="' + esc(f.real) + '"></td>' +
+        '<td><button type="button" class="btn-mini" data-action="del-func" data-cat="' + cat.key +
+        '" data-idx="' + i + '">excluir</button></td></tr>';
+    }).join('');
+    var tot = efetivoTotals(week.efetivo[cat.key]);
+    h += '<p class="muted">Lançamento da semana de ' + fmtDate(m.statusDate) + ' — total: ' +
+      tot.prev + ' prev. × ' + tot.real + ' real</p>' +
+      '<div class="table-wrap"><table class="schedule"><thead><tr><th>Função / Equipamento</th>' +
+      '<th class="num">Previsto</th><th class="num">Realizado</th><th></th></tr></thead><tbody>' +
+      frows + '</tbody></table></div>' +
+      '<p><button type="button" class="btn-secondary" data-action="add-func" data-cat="' + cat.key +
+      '">Adicionar função/equipamento</button></p>';
+  });
+  // Terceirizada (Sub-Contratada): sem série semanal no modelo — controle por empresa
+  var srows = e.subcontratadas.map(function (x, i) {
+    function cell(field, type, val) {
+      return '<td><input type="' + type + '" class="mini-input' + (type === 'text' ? ' wide' : '') +
+        '" data-field="subcontratadas.' + field + '" data-idx="' + i + '" value="' + esc(val || '') + '"></td>';
+    }
+    return '<tr>' + cell('empresa', 'text', x.empresa) + cell('atividade', 'text', x.atividade) +
+      cell('efetivo', 'number', x.efetivo) + cell('mobPrev', 'date', x.mobPrev) +
+      cell('mobReal', 'date', x.mobReal) + cell('desmobPrev', 'date', x.desmobPrev) +
+      cell('desmobReal', 'date', x.desmobReal) +
+      '<td><button type="button" class="btn-mini" data-action="del-sub" data-idx="' + i + '">excluir</button></td></tr>';
+  }).join('');
+  var totTER = e.subcontratadas.reduce(function (s, x) { return s + numOr(x.efetivo); }, 0);
+  h += '<h3>Terceirizada (Sub-Contratada)</h3>' +
+    '<p class="muted">No modelo, a terceirizada não tem histograma semanal: controla-se empresa, ' +
+    'atividade, efetivo mobilizado e o ciclo mobilização → desmobilização (prev. × real). ' +
+    'Efetivo total mobilizado: <strong>' + totTER + '</strong>.</p>' +
+    '<div class="table-wrap"><table class="schedule"><thead><tr><th>Empresa</th><th>Atividade</th>' +
+    '<th>Efetivo</th><th>Mob. prev.</th><th>Mob. real</th><th>Desmob. prev.</th><th>Desmob. real</th>' +
+    '<th></th></tr></thead><tbody>' +
+    (srows || '<tr><td colspan="8" class="muted center">Nenhuma subcontratada lançada.</td></tr>') +
+    '</tbody></table></div>' +
+    '<p><button type="button" class="btn-secondary" data-action="add-sub">Adicionar subcontratada</button></p>';
+  return h;
+}
+
+/* ==================== Aba Programação Quinzenal ==================== */
+function renderQuinzenalTab(model, metrics, entries, view) {
+  var m = metrics, e = entries;
+  var win = fortnightWindow(m.statusDate);
+  var byUid = {};
+  model.activities.forEach(function (a) { byUid[a.uid] = a; });
+  var inWin = {};
+  model.activities.forEach(function (a) { if (overlapsWindow(a, m, win)) inWin[a.uid] = true; });
+  var visible = {};
+  model.activities.forEach(function (a) {
+    if (!inWin[a.uid]) return;
+    visible[a.uid] = true;
+    var p = a.parentUid;
+    while (p) { visible[p] = true; p = byUid[p] ? byUid[p].parentUid : null; }
+  });
+  // oculta descendentes de resumos recolhidos
+  function isHidden(a) {
+    var anc = a.parentUid;
+    while (anc) {
+      if (view.qCollapsed.has(anc)) return true;
+      anc = byUid[anc] ? byUid[anc].parentUid : null;
+    }
+    return false;
+  }
+  var totalMs = 14 * DAY_MS;
+  function pctOf(d) { return clamp((toDay(d) - win.start) / totalMs * 100, 0, 100); }
+  var dayHead = '';
+  for (var di = 0; di < 14; di++) {
+    var dd = addDays(win.start, di);
+    dayHead += '<span class="q-day" style="left:' + (di / 14 * 100) + '%">' +
+      ['s', 't', 'q', 'q', 's', 's', 'd'][di % 7] + ' ' + dd.getUTCDate() + '</span>';
+  }
+  var statusPct = pctOf(m.statusDate);
+  var rows = model.activities.filter(function (a) { return visible[a.uid] && !isHidden(a); })
+    .map(function (a) {
+      var span = activitySpan(a, m);
+      var toggle = a.isSummary
+        ? '<button type="button" class="toggle" data-qtoggle="' + esc(a.uid) + '">' +
+          (view.qCollapsed.has(a.uid) ? '▸' : '▾') + '</button>'
+        : '<span class="toggle-spacer"></span>';
+      var indent = (a.level - 1) * 18;
+      var bars = '';
+      function bar(s0, s1, cls, fillPct) {
+        if (!s0 || !s1) return '';
+        var l = pctOf(s0), r = pctOf(s1);
+        if (r <= 0 || l >= 100) return '';
+        var inner = fillPct !== null && fillPct !== undefined
+          ? '<div class="q-fill" style="width:' + clamp(fillPct, 0, 100).toFixed(1) + '%"></div>' : '';
+        return '<div class="' + cls + '" style="left:' + l.toFixed(2) + '%;width:' +
+          Math.max(0.8, r - l).toFixed(2) + '%">' + inner + '</div>';
+      }
+      if (a.isMilestone) {
+        var md = span.finish || span.start;
+        if (md) bars = '<div class="q-mile" style="left:' + pctOf(md).toFixed(2) + '%">◆</div>';
+      } else {
+        bars = bar(span.baselineStart, span.baselineFinish, 'q-bar prog', null) +
+          bar(span.start, span.finish, 'q-bar real', span.real);
+      }
+      var res = (a.resources && a.resources.length)
+        ? esc(a.resources.join('; '))
+        : '<input type="text" class="mini-input wide" data-recurso="' + esc(a.uid) +
+          '" value="' + esc(e.recursos[a.uid] || '') + '" placeholder="lançar recurso">';
+      return '<tr data-uid="' + esc(a.uid) + '" class="' + (a.isSummary ? 'row-summary' : '') + '">' +
+        '<td class="col-eap">' + esc(a.code) + '</td>' +
+        '<td class="col-name" style="padding-left:' + (8 + indent) + 'px">' + toggle +
+        (a.isMilestone ? '<span class="mile">◆</span> ' : '') + esc(a.name) + '</td>' +
+        '<td class="q-res">' + res + '</td>' +
+        '<td class="q-track-cell"><div class="q-track">' + bars +
+        '<div class="q-status" style="left:' + statusPct.toFixed(2) + '%"></div></div></td></tr>';
+    }).join('');
+  return '<h2>Programação Quinzenal</h2>' +
+    '<p class="muted">Semana atual (' + fmtDate(win.start) + ' a ' + fmtDate(win.mid ? addDays(win.mid, -1) : win.start) +
+    ') e próxima semana (' + fmtDate(win.mid) + ' a ' + fmtDate(win.end) + '). ' +
+    'Barra clara = programado (baseline); barra verde = período atual com o % real preenchido; ' +
+    'linha tracejada = data de status.</p>' +
+    '<div class="table-wrap"><table class="schedule quinzenal"><thead><tr><th>EAP</th><th>Tarefa</th>' +
+    '<th>Recursos</th><th class="q-track-cell"><div class="q-track q-head">' + dayHead +
+    '<div class="q-status" style="left:' + statusPct.toFixed(2) + '%"></div></div></th></tr></thead>' +
+    '<tbody>' + (rows || '<tr><td colspan="4" class="muted center">Nenhuma tarefa na janela quinzenal.</td></tr>') +
+    '</tbody></table></div>' +
+    '<div class="legend"><span><i class="sw prog"></i>Programado (baseline)</span>' +
+    '<span><i class="sw realized"></i>Período atual / % real</span>' +
+    '<span><i class="sw status-line"></i>Data de status</span></div>';
+}
+
 /* ============================ Interface (navegador) ============================ */
 
 function decodeFileText(buffer) {
@@ -1157,11 +2292,15 @@ function decodeFileText(buffer) {
 }
 
 function initApp() {
+  var TABS = ['onepage', 'painel', 'cronograma', 'curvas', 'desvios',
+    'pendencias', 'histogramas', 'quinzenal'];
   var state = {
     model: null, metrics: null,
     statusDate: null, contractualDate: null,
-    tab: 'painel',
-    view: { search: '', statusFilter: 'todas', maxLevel: 0, collapsed: new Set() },
+    tab: 'onepage',
+    entries: null, projectKey: '',
+    devFilter: 'atrasadas', editorOpen: false,
+    view: { search: '', statusFilter: 'todas', maxLevel: 0, collapsed: new Set(), qCollapsed: new Set() },
     detailUid: null
   };
   var el = function (id) { return document.getElementById(id); };
@@ -1183,6 +2322,13 @@ function initApp() {
     var p = v.split('-');
     return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2]));
   }
+  function saveAndRender() {
+    if (state.entries) saveEntries(state.projectKey, state.entries);
+    render();
+  }
+  function currentWeek() {
+    return getWeek(state.entries, weekKeyOf(state.statusDate));
+  }
 
   function recompute() {
     state.metrics = computeMetrics(state.model, {
@@ -1193,12 +2339,22 @@ function initApp() {
   }
   function render() {
     if (!state.model) return;
-    el('tab-painel').classList.toggle('active', state.tab === 'painel');
-    el('tab-cronograma').classList.toggle('active', state.tab === 'cronograma');
-    el('view-painel').hidden = state.tab !== 'painel';
-    el('view-cronograma').hidden = state.tab !== 'cronograma';
-    if (state.tab === 'painel') {
-      el('view-painel').innerHTML = renderPanel(state.model, state.metrics);
+    var vop = el('view-onepage');
+    var ed = (vop && typeof vop.querySelector === 'function')
+      ? vop.querySelector('.op-editor') : null;
+    if (ed) state.editorOpen = ed.open;
+    TABS.forEach(function (t) {
+      el('tab-' + t).classList.toggle('active', state.tab === t);
+      el('view-' + t).hidden = state.tab !== t;
+    });
+    var m = state.model, mt = state.metrics, e = state.entries;
+    if (state.tab === 'onepage') {
+      el('view-onepage').innerHTML = renderOnePage(m, mt, e);
+      var ed2 = (vop && typeof vop.querySelector === 'function')
+        ? vop.querySelector('.op-editor') : null;
+      if (ed2 && state.editorOpen) ed2.open = true;
+    } else if (state.tab === 'painel') {
+      el('view-painel').innerHTML = renderPanel(m, mt);
       Array.prototype.forEach.call(
         el('view-painel').querySelectorAll('[data-status-filter]'),
         function (btn) {
@@ -1209,10 +2365,34 @@ function initApp() {
             render();
           });
         });
+    } else if (state.tab === 'curvas') {
+      el('view-curvas').innerHTML = renderCurveTab(m, mt, e);
+    } else if (state.tab === 'desvios') {
+      el('view-desvios').innerHTML = renderDeviationTab(m, mt, e, state.devFilter);
+      var df = el('dev-filter');
+      if (df) df.addEventListener('change', function () {
+        state.devFilter = df.value; render();
+      });
+    } else if (state.tab === 'pendencias') {
+      el('view-pendencias').innerHTML = renderPendenciasTab(m, mt, e);
+    } else if (state.tab === 'histogramas') {
+      el('view-histogramas').innerHTML = renderHistogramaTab(m, mt, e);
+    } else if (state.tab === 'quinzenal') {
+      el('view-quinzenal').innerHTML = renderQuinzenalTab(m, mt, e, state.view);
+      Array.prototype.forEach.call(
+        el('view-quinzenal').querySelectorAll('[data-qtoggle]'),
+        function (btn) {
+          btn.addEventListener('click', function () {
+            var uid = btn.getAttribute('data-qtoggle');
+            if (state.view.qCollapsed.has(uid)) state.view.qCollapsed.delete(uid);
+            else state.view.qCollapsed.add(uid);
+            render();
+          });
+        });
     } else {
-      el('schedule-table').innerHTML = renderScheduleTable(state.model, state.metrics, state.view);
+      el('schedule-table').innerHTML = renderScheduleTable(m, mt, state.view);
       el('activity-detail').innerHTML = state.detailUid
-        ? renderActivityDetail(state.model, state.metrics, state.detailUid) : '';
+        ? renderActivityDetail(m, mt, state.detailUid) : '';
       Array.prototype.forEach.call(
         el('schedule-table').querySelectorAll('[data-toggle]'),
         function (btn) {
@@ -1235,6 +2415,176 @@ function initApp() {
     }
   }
 
+  /* -------- Lançamentos (Fase B): delegação de eventos -------- */
+  function setPath(obj, path, value) {
+    var parts = path.split('.');
+    var cur = obj;
+    for (var i = 0; i < parts.length - 1; i++) cur = cur[parts[i]];
+    cur[parts[parts.length - 1]] = value;
+  }
+  appScreen.addEventListener('change', function (ev) {
+    var t = ev.target;
+    if (!state.entries || !t.getAttribute) return;
+    var wk = currentWeek();
+    var bind = t.getAttribute('data-bind');
+    if (bind) {
+      var val = t.value;
+      if (bind.indexOf('economico.') === 0) val = val === '' ? null : parseFloat(val);
+      setPath(state.entries, bind, val);
+      return saveAndRender();
+    }
+    var wbind = t.getAttribute('data-week-bind');
+    if (wbind) {
+      if (wbind === 'pontos-text') {
+        wk.pontos = t.value.split('\n').map(function (s) { return s.trim(); })
+          .filter(function (s) { return s; });
+      } else {
+        wk[wbind] = t.value;
+      }
+      return saveAndRender();
+    }
+    var field = t.getAttribute('data-field');
+    if (field) {
+      var parts = field.split('.');
+      var item = state.entries[parts[0]][+t.getAttribute('data-idx')];
+      if (item) item[parts[1]] = t.value;
+      return saveAndRender();
+    }
+    var ff = t.getAttribute('data-func-field');
+    if (ff) {
+      var fn = wk.efetivo[t.getAttribute('data-cat')].funcoes[+t.getAttribute('data-idx')];
+      if (fn) fn[ff] = t.value;
+      return saveAndRender();
+    }
+    var clima = t.getAttribute('data-clima');
+    if (clima) { wk.clima[clima] = t.value; return saveAndRender(); }
+    var rp = t.getAttribute('data-reprog-point');
+    if (rp) { state.entries.reprog.points[rp] = t.value; return saveAndRender(); }
+    var dc = t.getAttribute('data-desvio-causa');
+    if (dc) {
+      var dz = state.entries.desvios[dc] || (state.entries.desvios[dc] = {});
+      dz.causa = t.value; return saveAndRender();
+    }
+    var dobs = t.getAttribute('data-desvio-obs');
+    if (dobs) {
+      var dz2 = state.entries.desvios[dobs] || (state.entries.desvios[dobs] = {});
+      dz2.obs = t.value; return saveAndRender();
+    }
+    var risco = t.getAttribute('data-risco');
+    if (risco) { state.entries.riscos[risco] = t.value; return saveAndRender(); }
+    var mt2 = t.getAttribute('data-marco-tend');
+    if (mt2) { state.entries.marcosTendencia[mt2] = t.value; return saveAndRender(); }
+    var rec = t.getAttribute('data-recurso');
+    if (rec) { state.entries.recursos[rec] = t.value; return saveAndRender(); }
+  });
+  appScreen.addEventListener('click', function (ev) {
+    var t = ev.target;
+    if (!state.entries || !t.getAttribute) return;
+    var action = t.getAttribute('data-action');
+    if (!action) return;
+    var idx = +t.getAttribute('data-idx');
+    var wk = currentWeek();
+    if (action === 'add-pend') {
+      state.entries.pendencias.push({ tema: '', prazo: '', status: 'Aberta', anotacao: '' });
+    } else if (action === 'del-pend') {
+      state.entries.pendencias.splice(idx, 1);
+    } else if (action === 'add-acao') {
+      state.entries.acoes.push({ acao: '', responsavel: '', necessidade: '', tendencia: '', conclusao: '', statusManual: '' });
+    } else if (action === 'del-acao') {
+      state.entries.acoes.splice(idx, 1);
+    } else if (action === 'add-sub') {
+      state.entries.subcontratadas.push({ empresa: '', atividade: '', efetivo: '', mobPrev: '', mobReal: '', desmobPrev: '', desmobReal: '' });
+    } else if (action === 'del-sub') {
+      state.entries.subcontratadas.splice(idx, 1);
+    } else if (action === 'add-func') {
+      wk.efetivo[t.getAttribute('data-cat')].funcoes.push({ nome: '', prev: '', real: '' });
+    } else if (action === 'del-func') {
+      wk.efetivo[t.getAttribute('data-cat')].funcoes.splice(idx, 1);
+    } else if (action === 'plan-from-disc') {
+      state.entries.acoes.push({
+        acao: 'Plano de ação — ' + (t.getAttribute('data-name') || ''),
+        responsavel: '', necessidade: '', tendencia: '', conclusao: '', statusManual: ''
+      });
+      state.tab = 'pendencias';
+    } else if (action === 'gen-reprog') {
+      if (state.metrics.tendenciaDate) {
+        state.entries.reprog.finishDate = toInputDate(state.metrics.tendenciaDate);
+      }
+    } else if (action === 'clear-reprog') {
+      state.entries.reprog.points = {};
+    } else if (action === 'bump-rev') {
+      state.entries.rev = (state.entries.rev || 0) + 1;
+    } else if (action === 'print-onepage') {
+      state.tab = 'onepage'; render(); window.print(); return;
+    } else if (action === 'foto-add') {
+      el('foto-input').click(); return;
+    } else if (action === 'foto-del') {
+      state.entries.fotos.splice(idx, 1);
+    } else {
+      return;
+    }
+    saveAndRender();
+  });
+  el('foto-input').addEventListener('change', function () {
+    var file = el('foto-input').files[0];
+    el('foto-input').value = '';
+    if (!file || !state.entries) return;
+    var img = new Image();
+    var url = URL.createObjectURL(file);
+    img.onload = function () {
+      URL.revokeObjectURL(url);
+      var max = 1200;
+      var scale = Math.min(1, max / Math.max(img.width, img.height));
+      var canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      if (state.entries.fotos.length < 2) {
+        state.entries.fotos.push(canvas.toDataURL('image/jpeg', 0.8));
+      }
+      saveAndRender();
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); };
+    img.src = url;
+  });
+  el('btn-export').addEventListener('click', function () {
+    if (!state.entries) return;
+    var payload = {
+      app: 'CZZ - Gestão', tipo: 'lancamentos-fase-b', versao: 1,
+      projeto: state.model ? state.model.name : '',
+      exportadoEm: new Date().toISOString(),
+      entries: state.entries
+    };
+    var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'czz-lancamentos-' + (state.model ? state.model.name : 'projeto')
+      .replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() + '.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+  });
+  var jsonInput = el('json-input');
+  el('btn-import').addEventListener('click', function () { jsonInput.click(); });
+  jsonInput.addEventListener('change', function () {
+    var file = jsonInput.files[0];
+    jsonInput.value = '';
+    if (!file || !state.model) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      try {
+        var data = JSON.parse(String(reader.result));
+        var raw = data && data.entries ? data.entries : data;
+        state.entries = normalizeEntries(raw);
+        saveAndRender();
+      } catch (err) {
+        alert('Arquivo de lançamentos inválido: ' + err.message);
+      }
+    };
+    reader.readAsText(file);
+  });
+
   function loadFile(file) {
     if (!file) return;
     var mppMsg = mppGuidanceFor(file.name);
@@ -1250,9 +2600,13 @@ function initApp() {
         // Contratual pré-preenchida com a data final do projeto importado;
         // a partir daqui só muda se o usuário editar o campo.
         state.contractualDate = defaultContractualDate(model);
-        state.view = { search: '', statusFilter: 'todas', maxLevel: 0, collapsed: new Set() };
+        state.view = { search: '', statusFilter: 'todas', maxLevel: 0, collapsed: new Set(), qCollapsed: new Set() };
         state.detailUid = null;
-        state.tab = 'painel';
+        state.devFilter = 'atrasadas';
+        // Lançamentos da Fase B (localStorage, por projeto) — aba inicial: One Page
+        state.projectKey = projectKeyOf(model);
+        state.entries = loadEntries(state.projectKey);
+        state.tab = 'onepage';
         el('status-date').value = toInputDate(state.statusDate);
         el('contractual-date').value = toInputDate(state.contractualDate);
         el('filter-search').value = '';
@@ -1291,7 +2645,7 @@ function initApp() {
   });
 
   el('btn-other').addEventListener('click', function () {
-    state.model = null; state.metrics = null;
+    state.model = null; state.metrics = null; state.entries = null;
     appScreen.hidden = true;
     importScreen.hidden = false;
     showError('');
@@ -1304,8 +2658,9 @@ function initApp() {
     state.contractualDate = fromInputDate(e.target.value);
     recompute();
   });
-  el('tab-painel').addEventListener('click', function () { state.tab = 'painel'; render(); });
-  el('tab-cronograma').addEventListener('click', function () { state.tab = 'cronograma'; render(); });
+  TABS.forEach(function (t) {
+    el('tab-' + t).addEventListener('click', function () { state.tab = t; render(); });
+  });
   el('filter-search').addEventListener('input', function (e) {
     state.view.search = e.target.value; render();
   });
@@ -1351,6 +2706,38 @@ if (typeof module !== 'undefined' && module.exports) {
     addWorkingDays: addWorkingDays,
     renderPanel: renderPanel,
     renderScheduleTable: renderScheduleTable,
+    /* Fase B */
+    psStatus: psStatus,
+    farolFisico: farolFisico,
+    acaoStatus: acaoStatus,
+    acaoCounters: acaoCounters,
+    pfmNote: pfmNote,
+    PFM_LABELS: PFM_LABELS,
+    CAUSAS_DESVIO: CAUSAS_DESVIO,
+    plannedPctAt: plannedPctAt,
+    generateReprogramPoints: generateReprogramPoints,
+    reprogrammedAt: reprogrammedAt,
+    buildCurveData: buildCurveData,
+    disciplineRows: disciplineRows,
+    emptyEntries: emptyEntries,
+    normalizeEntries: normalizeEntries,
+    getWeek: getWeek,
+    efetivoTotals: efetivoTotals,
+    weekNumberAt: weekNumberAt,
+    weekStartMonday: weekStartMonday,
+    fortnightWindow: fortnightWindow,
+    overlapsWindow: overlapsWindow,
+    activitySpan: activitySpan,
+    dateToISO: dateToISO,
+    isoToDate: isoToDate,
+    projectKeyOf: projectKeyOf,
+    renderOnePage: renderOnePage,
+    renderCurveFull: renderCurveFull,
+    renderCurveTab: renderCurveTab,
+    renderDeviationTab: renderDeviationTab,
+    renderPendenciasTab: renderPendenciasTab,
+    renderHistogramaTab: renderHistogramaTab,
+    renderQuinzenalTab: renderQuinzenalTab,
     fmtDate: fmtDate, fmtPct: fmtPct, fmtPP: fmtPP
   };
 }

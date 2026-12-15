@@ -1,4 +1,4 @@
-# CZZ - Gestão · Gestão de Obras — Fase A (núcleo do cronograma)
+# CZZ - Gestão · Gestão de Obras — Fases A (cronograma) e B (controle semanal)
 
 App web estático da Concretizze, réplica do motor de cronograma estudado na KSP,
 com as fórmulas fechadas na spec da Fase A (14/12/2026). Status do projeto: **preliminar**.
@@ -7,8 +7,9 @@ com as fórmulas fechadas na spec da Fase A (14/12/2026). Status do projeto: **p
 
 - **Local:** abra `index.html` no navegador (duplo clique) — não precisa de servidor.
   Se o navegador bloquear algo por `file://`, sirva a pasta: `python3 -m http.server` e acesse `http://localhost:8000`.
-- **Publicado:** a pasta é estática (HTML + CSS + JS + logo); sobe direto no GitHub Pages
-  quando o repositório for criado. Nada foi publicado ainda.
+- **Publicado:** https://marcosgnotrab.github.io/czz-gestao/ (GitHub Pages, repositório
+  público `marcosgnotrab/czz-gestao`). O cronograma importado **nunca sai do navegador**;
+  os lançamentos da Fase B ficam no navegador de quem usa (ver abaixo).
 - **Uso:** clique em "Escolher XML ou XER" (ou arraste o arquivo). O arquivo é lido
   **só no navegador** — nada é enviado nem salvo; fechar a aba apaga tudo.
   Depois de importar, ajuste **data de status** e **data contratual** na barra superior —
@@ -29,6 +30,75 @@ com as fórmulas fechadas na spec da Fase A (14/12/2026). Status do projeto: **p
 - **Aba Cronograma:** busca por nome/EAP (mantém ancestrais), filtro por status, nível de EAP,
   expandir/recolher; colunas EAP · atividade · início · término · duração · % previsto ·
   % real · desvio · status; marcos com ◆; detalhe com predecessoras/sucessoras.
+
+## O que a Fase B faz (controle semanal — modelos Lyon/Santos Brasil)
+
+Ao importar, o app abre na **One Page**. São 8 abas:
+
+- **One Page (principal):** todos os dashboards em uma página, nos 16 blocos do estudo
+  dos modelos: cabeçalho (projeto, contrato, semana, data), farol **PFM** (Matriz PFM da
+  Base e Matriz: aderência física × econômica → nota 1–5), avanço físico com farol,
+  prazo, avanço econômico/CapEx, Curva S resumida, principais marcos (data base ×
+  tendência × real, farol de ±3 dias), resumo por disciplina, pontos de atenção, plano de
+  ação (contadores), recursos da semana, clima/pluviometria, fotos (até 2), SSMA,
+  programação da próxima semana (com farol de risco) e rodapé (elaborado por/revisão).
+  O botão **Imprimir One Page** gera o relatório semanal de 1 página (a impressão mostra
+  só a One Page).
+- **Painel** e **Cronograma:** os da Fase A, sem mudança de comportamento.
+- **Curva S:** previsto (baseline/P0) × **reprogramado** × realizado, com barras do
+  período ao fundo e a tabela de dados (acumulados; o período é calculado). A série
+  reprogramada é a **dupla linha de base** da aba DADOS: por padrão, cola no realizado
+  até a data de status e avança até 100% no término reprogramado (campo editável, ou o
+  botão "Usar a tendência"); pontos lançados manualmente substituem a geração na data —
+  exatamente como na planilha, onde o reprogramado é digitado.
+- **Previsto × Realizado e Desvio:** por disciplina e por atividade, contra o P0 e contra
+  o reprogramado (este, por disciplina, via reescalonamento proporcional do projeto —
+  a série reprogramada do modelo é do projeto). Status pela fórmula das grades PS
+  (`OK / Adiantado / Atrasado`, faróis `#D9E1F2 / #00B050 / #FF0000`); causa do desvio no
+  catálogo **C1–C13**; disciplina com desvio **≤ −2 p.p.** ganha o selo **PLANO DE AÇÃO**
+  e o botão "criar ação" (regra da aba Resumo, refeita sem o `#REF!` da fonte).
+- **Pendências:** lista de pendências/restrições (tema, prazo, status, última anotação) e
+  o **plano de ação** com o status automático da Base e Matriz (conclusão → Concluída;
+  necessidade ≥ tendência → No prazo; senão Atrasada; override manual Cancelada/Rotina)
+  e os contadores por status.
+- **Histogramas:** MOD, MOI e Equipamentos com gráfico semanal Prev. × Real. (totais =
+  soma das funções da classe, o SUMIFS dos modelos) e grade de lançamento da semana.
+  Classificação (estudo próprio): efetivo de **outra empresa = Terceirizada** (sai dos
+  histogramas; controla-se empresa, atividade, efetivo mobilizado e datas de
+  mobilização/desmobilização prev. × real — sem série semanal, como no modelo); no
+  efetivo próprio, **executa = MOD**, **apoia/supervisiona = MOI**. As funções vêm
+  pré-semeadas com as 16 funções reais do quadro da Programação Semanal (classificadas
+  pela regra) e os 10 equipamentos reais do modelo — tudo editável.
+- **Programação Quinzenal:** janela de 2 semanas (a da data de status + a próxima) com a
+  hierarquia completa **Resumo → Tarefas → Subtarefas** (expansível/recolhível), coluna
+  de **recursos** (do arquivo importado, quando há atribuições — MS Project
+  Resources/Assignments, P6 ResourceAssignment, XER TASKRSRC; sem atribuições, campo de
+  lançamento no app) e **barras programado × realizado** por tarefa (programado =
+  baseline; barra atual com o % real preenchido; linha da data de status). O resumo da
+  2ª semana aparece no bloco "Programação da próxima semana" da One Page.
+
+### Lançamentos semanais (persistência e portabilidade)
+
+O que não vem do cronograma (pendências, ações, efetivo, clima, econômico, pontos de
+atenção, fatos, SSMA, fotos, causas, riscos, tendências de marco, recursos lançados,
+reprogramação) é lançado nas próprias abas e fica salvo **neste navegador**
+(`localStorage`, chave por projeto = nome + arquivo). Nada é enviado a servidor.
+
+- **Exportar lançamentos** (barra superior): baixa um JSON com tudo.
+- **Importar lançamentos:** carrega o JSON no mesmo projeto (outro computador/navegador).
+- Trocar a **data de status** muda a semana de lançamento exibida; semanas anteriores
+  ficam guardadas e alimentam os gráficos dos histogramas.
+- Fotos são reduzidas no navegador (máx. 1200 px, JPEG) antes de salvar — no máximo 2.
+
+### Padrão visual dos gráficos
+
+Os gráficos seguem a linguagem do **Relatório Semanal** do usuário (definições extraídas
+dos arquivos; registro em `~/workspace/app-concretizze/padrao-graficos.md`): linhas do
+acumulado suavizadas de 2,5 px com marcadores no Previsto, barras claras do período ao
+fundo (escala 0–40%), legenda embaixo, grade só horizontal; a série Reprogramado é
+discreta (segmentos retos, 2 px), como na instância preenchida de referência. Cores
+adaptadas à paleta oficial: previsto = dourado, realizado = verde, reprogramado =
+sálvia, tendência = verde tracejado.
 
 ## Método de cálculo (spec da Fase A)
 
@@ -100,17 +170,23 @@ e arquivos sintéticos de P6 XML/XER (62 verificações):
   preenchimento na importação e que editar a contratual e trocar a data de status **não**
   sobrescreve o valor editado.
 
+`node test/test-fase-b.js` — regras da Fase B (82 verificações): status PS, status
+automático e contadores do plano de ação, farol PFM contra a grade real da matriz,
+gatilho de −2 p.p., totais dos histogramas, janela/hierarquia/barras da Quinzenal,
+recursos importados e o **caso numérico real da instância Z8/CANOPUS** (aba DADOS,
+status 14/08/2026: previsto acum. 41,13% × realizado 29,0% × reprogramado digitado
+29,0% → 37% → 45% → 53,11%…; desvio P0 −12,13 p.p., aderência 70,5%).
+
 ## Arquivos
 
-- `index.html` — página (importação + painel + cronograma)
+- `index.html` — página (importação + 8 abas)
 - `style.css` — identidade Concretizze (verde do cubo, dourado, grafite)
 - `app.js` — parsers, cálculos e renderização (sem dependências)
 - Logo oficial horizontal de fundo branco embutida no `index.html` como data URI
   (versão otimizada de `logo-concretizze.png`, que fica só na cópia local)
-- `test/` — teste de aceite + exemplos sintéticos P6/XER
+- `test/` — testes de aceite das Fases A e B + exemplos sintéticos P6/XER
 
-## Fora da Fase A (próximas fases do plano consolidado)
+## Próximas fases (plano consolidado)
 
-Desvios 6M e causas, recursos/clima da semana, histórico semana a semana e relatório
-PDF de 1 página (Fase B); Matriz de Portfólio Lyon, One Page e marcos com farol (Fase C);
-templates e rotina semanal (Fase D); contas, acesso do cliente e integrações (Fase E).
+Kit CZZ de documentos formais (Folha de Rosto, CAF/CAP, Handover, RASCI, Mobilização,
+Report Mensal) na Fase D; contas, acesso do cliente e integrações na Fase E.

@@ -43,14 +43,27 @@
         <input type="date" id="contractual-date">
       </label>
       <button type="button" id="btn-other" class="btn-secondary">Escolher outro arquivo</button>
+      <button type="button" id="btn-export" class="btn-secondary"
+        title="Baixa um JSON com todos os lançamentos da Fase B deste projeto">Exportar lançamentos</button>
+      <button type="button" id="btn-import" class="btn-secondary"
+        title="Carrega um JSON de lançamentos exportado deste projeto">Importar lançamentos</button>
+      <input type="file" id="json-input" accept=".json,application/json" hidden>
+      <input type="file" id="foto-input" accept="image/*" hidden>
     </div>
 
     <nav class="tabs">
-      <button type="button" id="tab-painel" class="tab active">Painel</button>
+      <button type="button" id="tab-onepage" class="tab active">One Page</button>
+      <button type="button" id="tab-painel" class="tab">Painel</button>
       <button type="button" id="tab-cronograma" class="tab">Cronograma</button>
+      <button type="button" id="tab-curvas" class="tab">Curva S</button>
+      <button type="button" id="tab-desvios" class="tab">Previsto × Realizado</button>
+      <button type="button" id="tab-pendencias" class="tab">Pendências</button>
+      <button type="button" id="tab-histogramas" class="tab">Histogramas</button>
+      <button type="button" id="tab-quinzenal" class="tab">Programação Quinzenal</button>
     </nav>
 
-    <div id="view-painel"></div>
+    <div id="view-onepage"></div>
+    <div id="view-painel" hidden></div>
 
     <div id="view-cronograma" hidden>
       <div class="filters">
@@ -77,6 +90,11 @@
       <div id="schedule-table"></div>
       <div id="activity-detail"></div>
     </div>
+    <div id="view-curvas" hidden></div>
+    <div id="view-desvios" hidden></div>
+    <div id="view-pendencias" hidden></div>
+    <div id="view-histogramas" hidden></div>
+    <div id="view-quinzenal" hidden></div>
   </section>
 </main>
 
