@@ -1,4 +1,4 @@
-# CZZ - Gestão · Gestão de Obras — Fases A (cronograma) e B (controle semanal)
+# CZZ - Gestão · Gestão de Obras — Fases A (cronograma), B (controle semanal) e Diário de Obras (RDO)
 
 App web estático da Concretizze, réplica do motor de cronograma estudado na KSP,
 com as fórmulas fechadas na spec da Fase A (14/12/2026). Status do projeto: **preliminar**.
@@ -45,7 +45,7 @@ com as fórmulas fechadas na spec da Fase A (14/12/2026). Status do projeto: **p
 
 ## O que a Fase B faz (controle semanal — modelos Lyon/Santos Brasil)
 
-Ao importar, o app abre na **One Page**. São 8 abas:
+Ao importar, o app abre na **One Page**. São 9 abas:
 
 - **One Page (principal):** todos os dashboards em uma página, nos 16 blocos do estudo
   dos modelos: cabeçalho (projeto, contrato, semana, data), farol **PFM** (Matriz PFM da
@@ -59,6 +59,12 @@ Ao importar, o app abre na **One Page**. São 8 abas:
   programação dos próximos 15 dias (com farol de risco) e rodapé (elaborado por/revisão).
   O botão **Imprimir One Page** gera o relatório semanal de 1 página (a impressão mostra
   só a One Page, com os valores — os campos de edição não imprimem).
+- **Diário (RDO do dia):** o registro diário da obra (ver seção própria abaixo) — o fato
+  nasce no dia e a semana é consolidação: clima do dia (mm + condição + praticável),
+  efetivo e equipamentos do dia (programado × realizado), atividades do dia (com
+  situação e código P/R/F/N/PA da Programação Semanal), ocorrências do dia (com causa
+  C1–C13 e horas de paralisação), materiais recebidos, fotos do dia (até 4), fechamento
+  do dia com adendos e a impressão da folha do RDO.
 - **Painel** e **Cronograma:** os da Fase A, sem mudança de comportamento.
 - **Curva S:** previsto (baseline/P0) × **reprogramado** × realizado, com barras do
   período ao fundo e a tabela de dados (acumulados; o período é calculado). A série
@@ -116,7 +122,69 @@ só lançamento da semana, editável no bloco da One Page e no painel; as
 - **Importar lançamentos:** carrega o JSON no mesmo projeto (outro computador/navegador).
 - Trocar a **data de status** muda a semana de lançamento exibida; semanas anteriores
   ficam guardadas e alimentam os gráficos dos histogramas.
-- Fotos são reduzidas no navegador (máx. 1200 px, JPEG) antes de salvar — no máximo 2.
+- Fotos são reduzidas no navegador (máx. 1200 px, JPEG) antes de salvar — no máximo 2
+  por semana (One Page) e 4 por dia (Diário).
+
+### Diário de Obras (RDO) — o dia como origem da semana
+
+Estudo do app Diário de Obras aplicado em 15/12/2026 (análise de valor em
+`../diario-analise-valor-20261215.md`). A aba **Diário** tem seletor de dia dentro da
+semana corrente (segunda a domingo da semana da data de status; o dia padrão é a data
+de status) e guarda os dias em `entries.dias[ISO]`:
+`{ efetivo: {MOD|MOI|EQUIP: {função: {p, r}}}, atividades[], ocorrencias[],
+materiais[], fotos[], fechado, adendos[] }`. JSONs antigos (sem `dias`) normalizam
+para vazio, sem perda.
+
+- **Clima — fonte única estendida:** o clima do dia continua sendo `week.clima[ISO]`,
+  agora o objeto `{mm, condicao, praticavel}` (condição: Sol / Nublado / Chuva fraca /
+  Chuva forte; praticável: Praticável / Parcial / Impraticável). Valores antigos
+  (número/texto simples) normalizam para `{mm: valor, condicao: '', praticavel: ''}`.
+  O mm é editável no Diário, no bloco Clima da One Page e no painel — sempre o mesmo
+  objeto; condição e praticável editam-se no Diário, e a One Page mostra o marcador de
+  praticável junto ao dia. **Não há campo de clima dentro de `entries.dias`.**
+- **Realizado semanal — consolidação, não cópia:** se a semana tiver dias de Diário
+  com efetivo realizado lançado (por classe: MOD, MOI ou Equipamentos), o **realizado
+  da semana** na grade de Histogramas — e, portanto, no gráfico semanal e no bloco
+  Recursos da One Page — passa a ser a **soma dos dias** (cálculo). As células de
+  Realizado da grade e o total real do bloco exibem o valor calculado, **travados**,
+  com a nota "do Diário"; para corrigir, edita-se o dia na aba Diário. O **previsto**
+  semanal continua lançado na grade. Sem nenhum dia de Diário com efetivo na semana,
+  vale o comportamento anterior, intacto.
+- **Ocorrências → Pontos de atenção:** as ocorrências lançadas nos dias da semana
+  aparecem automaticamente no bloco Pontos de atenção da One Page (com data, causa e
+  horas de paralisação), junto dos itens automáticos de atividades atrasadas; os
+  pontos manuais da semana não mudam.
+- **Atividades do dia** são o registro diário (texto, situação Iniciada / Em andamento
+  / Concluída, código opcional P/R/F/N/PA) — não duplicam a Programação de 15 dias,
+  que segue vindo do cronograma + atividades manuais.
+- **Materiais recebidos** (material, fornecedor, NF, quantidade, conferido) é registro
+  novo, só do Diário e da folha do RDO — sem estoque nem custo (fora do escopo).
+- **Fechamento do dia + adendo:** fechar o dia trava a edição dos seus campos na aba
+  Diário e nas células do bloco Clima da One Page daquele dia (o editor semanal do
+  painel não é bloqueado); a correção entra como **adendo** — nota datada acrescentada
+  a qualquer tempo, que nunca edita o lançamento original. Reabrir o dia é permitido.
+- **Completude:** o indicador "Diário: X de Y dias lançados" (dias com qualquer
+  conteúdo ÷ dias de segunda até a data de status) aparece no cabeçalho da aba Diário
+  e, discreto, no cabeçalho da One Page.
+- **Impressão do RDO:** o botão **Imprimir RDO do dia** imprime a folha do dia
+  selecionado (cabeçalho da Etapa 1, data, clima, efetivo, equipamentos, atividades,
+  ocorrências, materiais, fotos, adendos e as linhas de assinatura **Responsável pela
+  obra** e **Fiscalização/Cliente**) — a assinatura é física, sobre o impresso.
+- **O que NÃO entrou** (decisão registrada na análise): assinatura digital do cliente,
+  aprovação multi-usuário, nuvem/tempo real, vídeos e insights por IA — conflitam com
+  o desenho aprovado (100% client-side, dados no navegador, custo zero); ficam para
+  uma eventual Fase E, se a arquitetura mudar.
+
+### PWA básico
+
+`manifest.json` (nome "CZZ - Gestão", display standalone, `theme_color` #587060,
+fundo #FFFFFF) + `sw.js` (service worker conservador: cache versionado dos arquivos
+do app, cache-first só para GET same-origin dos arquivos do app, rede como fallback
+com atualização do cache em segundo plano; registro defensivo — se não for suportado,
+o app segue igual). **Limitação:** o caminho de publicação só leva arquivos de texto,
+então os ícones PNG 192/512 não são publicáveis — o manifesto usa um **ícone SVG**
+(`icon.svg`, nas cores oficiais); não se promete prompt de instalação. Os dados
+(lançamentos) continuam no `localStorage` — o service worker nunca os toca.
 
 ### Padrão visual dos gráficos
 
@@ -216,14 +284,34 @@ arquivo) e a data de status vira a DATA do formulário (2026-08-18); com o
 formulário vazio, valem as regras do arquivo (contratual 26/03/2027, status
 22/01/2027); o round-trip de exportar/importar JSON preserva os 6 campos.
 
+`node test/test-correcoes-onepage.js` — correções da One Page e fonte única
+(76 verificações): recursos/clima/SSMA como lançamento único entre bloco e
+grade/painel, programação de 15 dias com atividades manuais, contrato travado
+da Etapa 1 e o Resumo por disciplina manual (desvio e farol calculados).
+
+`node test/test-diario.js` — Diário de Obras (77 verificações): normalização de
+JSON antigo (sem `dias`; clima legado simples → objeto), clima do Diário na
+mesma fonte da One Page (mm + total + praticável), realizado semanal somado
+dos dias com a grade travada × comportamento antigo sem Diário, ocorrência da
+semana nos pontos de atenção automáticos, completude (2 de 5, depois 3 de 5
+com o dia de clima), fechamento/adendo sem alterar o original, materiais e
+fotos no round-trip JSON e presença do manifest/SW/ícone e da folha do RDO.
+
+> **CI:** o GitHub Actions (`.github/workflows/testes.yml`) roda as 3 suítes
+> originais (Fase A, Fase B e Etapa 1). As suítes de correções e do Diário
+> rodam localmente — incluí-las no CI exige editar o workflow pela web
+> (a integração do app não tem permissão de escrita em workflows).
+
 ## Arquivos
 
-- `index.html` — página (Etapa 1 + Etapa 2 de importação + 8 abas)
+- `index.html` — página (Etapa 1 + Etapa 2 de importação + 9 abas)
 - `style.css` — identidade Concretizze (verde do cubo, dourado, grafite)
 - `app.js` — parsers, cálculos e renderização (sem dependências)
+- `manifest.json`, `sw.js`, `icon.svg` — PWA básico (ver seção própria)
 - Logo oficial horizontal de fundo branco embutida no `index.html` como data URI
   (versão otimizada de `logo-concretizze.png`, que fica só na cópia local)
-- `test/` — testes de aceite das Fases A e B, da Etapa 1 + exemplos sintéticos P6/XER
+- `test/` — testes de aceite das Fases A e B, da Etapa 1, das correções da
+  One Page e do Diário + exemplos sintéticos P6/XER
 
 ## Próximas fases (plano consolidado)
 

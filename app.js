@@ -55,6 +55,23 @@
  *    MANUAIS (nome, início, fim, recurso, farol de risco dos modelos:
  *    Baixo #00B050 / Moderado #FFFF00 / Alto #FF0000) lançáveis no app,
  *    exibidas junto às do cronograma com a marca "manual".
+ *
+ * Diário de Obras (RDO) — estudo do app Diário de Obras aplicado em
+ * 15/12/2026 (análise em ../diario-analise-valor-20261215.md): o fato
+ * passa a NASCER NO DIA e a semana vira consolidação, sem segunda fonte:
+ *  - o clima do dia continua sendo week.clima[ISO] — o objeto foi
+ *    ESTENDIDO para {mm, condicao, praticavel} (JSONs antigos com valor
+ *    simples normalizam); NÃO há campo de clima dentro de entries.dias;
+ *  - entries.dias[ISO] guarda o restante do dia: efetivo por função
+ *    {p, r}, atividades, ocorrências (causa C1–C13 + horas paradas),
+ *    materiais recebidos, fotos (até 4), fechamento e adendos;
+ *  - com dias de Diário com efetivo na semana, o REALIZADO semanal da
+ *    grade de histogramas é a SOMA DOS DIAS (cálculo, células travadas);
+ *    sem Diário na semana, vale o comportamento anterior, intacto;
+ *  - as ocorrências da semana alimentam os Pontos de atenção da One Page;
+ *  - dia fechado trava a edição (correção só por adendo datado);
+ *  - impressão do RDO do dia (assinatura física) e PWA básico
+ *    (manifest.json + sw.js + icon.svg) completam a rodada.
  */
 'use strict';
 
@@ -1323,7 +1340,8 @@ function emptyEntries() {
     rev: 0, weeks: {}, pendencias: [], acoes: [], desvios: {}, riscos: {},
     marcosTendencia: {}, recursos: {},
     reprog: { finishDate: '', points: {} },
-    subcontratadas: [], fotos: [], progManual: []
+    subcontratadas: [], fotos: [], progManual: [],
+    dias: {}
   };
 }
 function normalizeProgManual(list) {
@@ -1355,6 +1373,15 @@ function normalizeEntries(e) {
   base.subcontratadas = e.subcontratadas || [];
   base.fotos = e.fotos || [];
   base.progManual = normalizeProgManual(e.progManual);
+  /* Diário de Obras: JSON sem o bloco `dias` vira {} (sem perda) — e o
+   * clima de cada semana é normalizado para o objeto estendido
+   * {mm, condicao, praticavel} (valores legados simples viram mm). */
+  base.dias = normalizeDias(e.dias);
+  Object.keys(base.weeks).forEach(function (k) {
+    if (base.weeks[k] && base.weeks[k].clima) {
+      base.weeks[k].clima = normalizeClimaMap(base.weeks[k].clima);
+    }
+  });
   return base;
 }
 function loadEntries(key) {
@@ -1379,6 +1406,7 @@ function getWeek(entries, wk) {
     if (!w.efetivo[c.key]) w.efetivo[c.key] = emptyWeek().efetivo[c.key];
   });
   if (!w.clima) w.clima = {};
+  w.clima = normalizeClimaMap(w.clima);
   if (!w.pontos) w.pontos = [];
   /* Resumo manual por disciplina: JSONs antigos (sem o campo) abrem com
    * 1 linha vazia, sem perda. */
@@ -1425,6 +1453,212 @@ function tercTotal(entries) {
   return (entries.subcontratadas || []).reduce(function (s, x) {
     return s + numOr(x.efetivo);
   }, 0);
+}
+
+/* ================= Diário de Obras (RDO) =================
+ * O fato nasce no dia; a semana é consolidação. FONTE ÚNICA:
+ *  - o CLIMA do dia é week.clima[ISO], estendido para
+ *    {mm, condicao, praticavel} — editado no Diário, no bloco Clima
+ *    da One Page e no painel (sempre o mesmo objeto);
+ *  - o REALIZADO semanal, havendo dias de Diário com efetivo na
+ *    semana, é a SOMA DOS DIAS (cálculo — a grade exibe, travada);
+ *  - entries.dias[ISO] guarda o restante do dia (efetivo diário,
+ *    atividades, ocorrências, materiais, fotos, fechamento, adendos).
+ */
+var CLIMA_CONDICOES = ['Sol', 'Nublado', 'Chuva fraca', 'Chuva forte'];
+var CLIMA_PRATICAVEL = ['Praticável', 'Parcial', 'Impraticável'];
+var DIA_SITUACOES = ['Iniciada', 'Em andamento', 'Concluída'];
+var DIA_CODIGOS = ['P', 'R', 'F', 'N', 'PA'];
+
+function normalizeClimaValue(v) {
+  if (v && typeof v === 'object') {
+    return {
+      mm: (v.mm === null || v.mm === undefined) ? '' : v.mm,
+      condicao: v.condicao || '',
+      praticavel: v.praticavel || ''
+    };
+  }
+  if (v === null || v === undefined || v === '') {
+    return { mm: '', condicao: '', praticavel: '' };
+  }
+  return { mm: v, condicao: '', praticavel: '' };
+}
+function normalizeClimaMap(clima) {
+  var out = {};
+  Object.keys(clima || {}).forEach(function (iso) {
+    out[iso] = normalizeClimaValue(clima[iso]);
+  });
+  return out;
+}
+/* Clima de um dia (objeto normalizado, sem gravar). */
+function climaDia(week, iso) {
+  return normalizeClimaValue(week && week.clima ? week.clima[iso] : undefined);
+}
+function setClimaDia(week, iso, patch) {
+  var cur = climaDia(week, iso);
+  Object.keys(patch).forEach(function (k) { cur[k] = patch[k]; });
+  week.clima[iso] = cur;
+  return cur;
+}
+
+function emptyDia() {
+  return {
+    efetivo: { MOD: {}, MOI: {}, EQUIP: {} },
+    atividades: [], ocorrencias: [], materiais: [], fotos: [],
+    fechado: false, adendos: []
+  };
+}
+function normalizeDia(d) {
+  var base = emptyDia();
+  if (!d || typeof d !== 'object') return base;
+  HIST_CATS.forEach(function (c) {
+    var src = (d.efetivo && d.efetivo[c.key]) || {};
+    Object.keys(src).forEach(function (nome) {
+      var v = src[nome] || {};
+      base.efetivo[c.key][nome] = {
+        p: (v.p === null || v.p === undefined) ? '' : String(v.p),
+        r: (v.r === null || v.r === undefined) ? '' : String(v.r)
+      };
+    });
+  });
+  base.atividades = (Array.isArray(d.atividades) ? d.atividades : []).map(function (x) {
+    x = x || {};
+    return { texto: x.texto || '', situacao: x.situacao || '', codigo: x.codigo || '' };
+  });
+  base.ocorrencias = (Array.isArray(d.ocorrencias) ? d.ocorrencias : []).map(function (x) {
+    x = x || {};
+    return {
+      texto: x.texto || '', causa: x.causa || '',
+      horasParadas: (x.horasParadas === null || x.horasParadas === undefined) ? '' : String(x.horasParadas)
+    };
+  });
+  base.materiais = (Array.isArray(d.materiais) ? d.materiais : []).map(function (x) {
+    x = x || {};
+    return {
+      material: x.material || '', fornecedor: x.fornecedor || '', nf: x.nf || '',
+      quantidade: (x.quantidade === null || x.quantidade === undefined) ? '' : String(x.quantidade),
+      conferido: !!x.conferido
+    };
+  });
+  base.fotos = Array.isArray(d.fotos) ? d.fotos.slice(0, 4) : [];
+  base.fechado = !!d.fechado;
+  base.adendos = (Array.isArray(d.adendos) ? d.adendos : []).map(function (x) {
+    x = x || {};
+    return { quando: x.quando || '', texto: x.texto || '' };
+  });
+  return base;
+}
+function normalizeDias(dias) {
+  var out = {};
+  if (!dias || typeof dias !== 'object') return out;
+  Object.keys(dias).forEach(function (iso) { out[iso] = normalizeDia(dias[iso]); });
+  return out;
+}
+function getDia(entries, iso) {
+  if (!entries.dias) entries.dias = {};
+  if (!entries.dias[iso]) entries.dias[iso] = emptyDia();
+  return entries.dias[iso];
+}
+/* Os 7 dias (seg–dom) da semana que contém a data dada. */
+function semanaDiasISOs(refDate) {
+  var start = weekStartMonday(refDate);
+  var out = [];
+  for (var i = 0; i < 7; i++) out.push(dateToISO(addDays(start, i)));
+  return out;
+}
+function diaTemConteudo(dia, climaObj) {
+  if (climaObj && (String(climaObj.mm === null || climaObj.mm === undefined ? '' : climaObj.mm) !== '' ||
+      climaObj.condicao || climaObj.praticavel)) return true;
+  if (!dia) return false;
+  if (dia.fechado) return true;
+  var tem = false;
+  HIST_CATS.forEach(function (c) {
+    var cat = (dia.efetivo || {})[c.key] || {};
+    Object.keys(cat).forEach(function (nome) {
+      var v = cat[nome] || {};
+      if (String(v.p || '') !== '' || String(v.r || '') !== '') tem = true;
+    });
+  });
+  return tem || (dia.atividades || []).length > 0 || (dia.ocorrencias || []).length > 0 ||
+    (dia.materiais || []).length > 0 || (dia.fotos || []).length > 0 ||
+    (dia.adendos || []).length > 0;
+}
+/* M6 — "sem dia em branco": dias com conteúdo ÷ dias de segunda até a
+ * data de status da semana corrente. */
+function diarioCompletude(entries, statusDate) {
+  var wk = weekKeyOf(statusDate);
+  var week = entries.weeks ? entries.weeks[wk] : null;
+  var start = weekStartMonday(statusDate);
+  var total = Math.round((toDay(statusDate) - start) / DAY_MS) + 1;
+  var lancados = 0;
+  for (var i = 0; i < total; i++) {
+    var iso = dateToISO(addDays(start, i));
+    var dia = entries.dias ? entries.dias[iso] : null;
+    if (diaTemConteudo(dia, climaDia(week, iso))) lancados++;
+  }
+  return { lancados: lancados, total: total };
+}
+/* Ocorrências lançadas nos dias da semana (consolidação automática
+ * para os Pontos de atenção da One Page). */
+function ocorrenciasSemana(entries, statusDate) {
+  var out = [];
+  semanaDiasISOs(statusDate).forEach(function (iso) {
+    var dia = entries.dias ? entries.dias[iso] : null;
+    ((dia && dia.ocorrencias) || []).forEach(function (o) {
+      if (!o || !o.texto) return;
+      out.push({ iso: iso, texto: o.texto, causa: o.causa || '', horasParadas: o.horasParadas || '' });
+    });
+  });
+  return out;
+}
+/* Adendo: nota datada ACRESCENTADA ao dia — nunca edita o lançamento
+ * original (é a correção possível do dia fechado). */
+function addAdendo(dia, texto, quando) {
+  if (!dia || !texto) return dia;
+  if (!dia.adendos) dia.adendos = [];
+  dia.adendos.push({ quando: quando || '', texto: texto });
+  return dia;
+}
+/* A semana (bucket wk) tem dias de Diário com efetivo realizado na
+ * classe? Se sim, o realizado semanal passa a ser a soma dos dias. */
+function semanaTemDiario(entries, wk, catKey) {
+  var tem = false;
+  semanaDiasISOs(isoToDate(wk)).forEach(function (iso) {
+    var dia = entries.dias ? entries.dias[iso] : null;
+    var cat = dia && dia.efetivo ? dia.efetivo[catKey] : null;
+    if (!cat) return;
+    Object.keys(cat).forEach(function (nome) {
+      if (String((cat[nome] || {}).r || '') !== '') tem = true;
+    });
+  });
+  return tem;
+}
+/* Realizado semanal de UMA função/equipamento somado dos dias. */
+function diarioRealFuncao(entries, wk, catKey, nome) {
+  var soma = 0;
+  semanaDiasISOs(isoToDate(wk)).forEach(function (iso) {
+    var dia = entries.dias ? entries.dias[iso] : null;
+    var v = dia && dia.efetivo && dia.efetivo[catKey] ? dia.efetivo[catKey][nome] : null;
+    if (v) soma += numOr(v.r);
+  });
+  return soma;
+}
+/* Totais da semana com a regra do Diário: Previsto sempre da grade;
+ * Realizado = grade (sem Diário) ou SOMA DOS DIAS (com Diário). */
+function efetivoTotalsSemana(entries, wk, catKey) {
+  var week = getWeek(entries, wk);
+  var base = efetivoTotals(week.efetivo[catKey]);
+  if (!semanaTemDiario(entries, wk, catKey)) {
+    return { prev: base.prev, real: base.real, fromDiario: false };
+  }
+  var real = 0;
+  semanaDiasISOs(isoToDate(wk)).forEach(function (iso) {
+    var dia = entries.dias ? entries.dias[iso] : null;
+    var cat = dia && dia.efetivo ? dia.efetivo[catKey] : null;
+    if (!cat) return;
+    Object.keys(cat).forEach(function (nome) { real += numOr(cat[nome].r); });
+  });
+  return { prev: base.prev, real: real, fromDiario: true };
 }
 /* Farol de risco da Programação Semanal (cores oficiais dos modelos):
  * Baixo Risco #00B050 · Risco Moderado #FFFF00 · Alto Risco #FF0000. */
@@ -1963,6 +2197,7 @@ function renderOnePage(model, metrics, entries) {
   /* FONTE ÚNICA: o contrato é o da Etapa 1. O antigo meta.contrato
    * (digitado no painel em versões anteriores) é ignorado. */
   var contratoTxt = pj.contratoNumero;
+  var compOP = diarioCompletude(e, m.statusDate);
   h += '<section class="op-head"><div><h2>' + esc(pj.projeto || model.name) + '</h2>' +
     '<p class="muted">' +
     (contratoTxt ? 'Contrato ' + esc(contratoTxt) + ' · ' : '') +
@@ -1975,7 +2210,8 @@ function renderOnePage(model, metrics, entries) {
     'Início da obra: ' + fmtDate(isoToDate(pj.inicioObra) || m.inicioProjeto) +
     ' · Término da obra: ' + fmtDate(isoToDate(pj.terminoObra) || m.contractualDate) +
     ' · Data: ' + fmtDate(m.statusDate) +
-    ' · Atualizado em ' + fmtDate(new Date()) + '</p></div>' +
+    ' · Atualizado em ' + fmtDate(new Date()) +
+    ' · Diário: ' + compOP.lancados + ' de ' + compOP.total + ' dias lançados</p></div>' +
     (pfm !== null
       ? '<div class="op-pfm"><span class="pfm-note pfm-' + pfm + '">' + pfm + '</span>' +
         '<small>PFM · ' + PFM_LABELS[pfm] + '</small></div>'
@@ -2067,6 +2303,14 @@ function renderOnePage(model, metrics, entries) {
     var dz = e.desvios[a.uid] || {};
     return 'Atividade atrasada: ' + a.name + (dz.causa ? ' (' + dz.causa + ')' : '');
   });
+  /* Ocorrências do Diário da semana (consolidação automática — o fato
+   * nasceu no dia, com causa e horas de paralisação). */
+  var ocorrPontos = ocorrenciasSemana(e, m.statusDate).map(function (o) {
+    return 'Ocorrência ' + fmtDate(isoToDate(o.iso)).slice(0, 5) + ': ' + o.texto +
+      (o.causa ? ' (' + o.causa + ')' : '') +
+      (String(o.horasParadas) !== ''
+        ? ' — ' + String(o.horasParadas).replace('.', ',') + ' h de paralisação' : '');
+  });
   var counters = acaoCounters(e.acoes);
   var acoesTop = e.acoes.slice(0, 5).map(function (a) {
     var st = acaoStatus(a);
@@ -2076,9 +2320,10 @@ function renderOnePage(model, metrics, entries) {
         : st === 'Atrasada' ? { key: 'atrasado', label: st } : { key: 'ok', label: st }) : '—') + '</td></tr>';
   }).join('');
   h += '<div class="op-cols"><div><h3>Pontos de atenção</h3>' +
-    ((week.pontos.length || autoPontos.length)
+    ((week.pontos.length || autoPontos.length || ocorrPontos.length)
       ? '<ul class="op-list">' + week.pontos.map(function (p) { return '<li>' + esc(p) + '</li>'; }).join('') +
-        autoPontos.map(function (p) { return '<li class="muted">' + esc(p) + '</li>'; }).join('') + '</ul>'
+        autoPontos.map(function (p) { return '<li class="muted">' + esc(p) + '</li>'; }).join('') +
+        ocorrPontos.map(function (p) { return '<li class="muted">' + esc(p) + '</li>'; }).join('') + '</ul>'
       : '<p class="muted">Nenhum ponto lançado nesta semana.</p>') +
     (week.fatos ? '<p><strong>Fatos relevantes:</strong> ' + esc(week.fatos) + '</p>' : '') +
     '</div><div><h3>Plano de ação</h3>' +
@@ -2093,8 +2338,8 @@ function renderOnePage(model, metrics, entries) {
   // Blocos 11 + 12 — Recursos e clima (FONTE ÚNICA: os valores são os
   // totais da grade de histogramas da semana e a tabela de subcontratadas;
   // editar aqui grava na mesma fonte — ver setEfetivoTotal e data-field)
-  var totMOD = efetivoTotals(week.efetivo.MOD), totMOI = efetivoTotals(week.efetivo.MOI),
-    totEQ = efetivoTotals(week.efetivo.EQUIP);
+  var totMOD = efetivoTotalsSemana(e, wk, 'MOD'), totMOI = efetivoTotalsSemana(e, wk, 'MOI'),
+    totEQ = efetivoTotalsSemana(e, wk, 'EQUIP');
   function resBar(label, catKey, t) {
     var mx = Math.max(t.prev, t.real, 1);
     return '<div class="res-row"><span>' + label + '</span>' +
@@ -2104,8 +2349,11 @@ function renderOnePage(model, metrics, entries) {
       '<input type="number" min="0" class="mini-input num" data-res-total="' + catKey + '.prev" value="' +
       t.prev + '" title="Previsto — total da grade de histogramas (editar grava na grade)">' +
       ' × ' +
-      '<input type="number" min="0" class="mini-input num" data-res-total="' + catKey + '.real" value="' +
-      t.real + '" title="Realizado — total da grade de histogramas (editar grava na grade)">' +
+      (t.fromDiario
+        ? '<input type="number" min="0" class="mini-input num input-locked" data-res-total="' + catKey +
+          '.real" value="' + t.real + '" readonly title="Realizado calculado do Diário (soma dos dias) — edite os dias na aba Diário">'
+        : '<input type="number" min="0" class="mini-input num" data-res-total="' + catKey + '.real" value="' +
+          t.real + '" title="Realizado — total da grade de histogramas (editar grava na grade)">') +
       '</span>' +
       '<small class="print-only">' + t.prev + ' × ' + t.real + '</small></div>';
   }
@@ -2121,14 +2369,23 @@ function renderOnePage(model, metrics, entries) {
   for (var ci = 0; ci < 7; ci++) {
     var cday = addDays(win.start, ci);
     var cIso = dateToISO(cday);
-    var mm = numOr(week.clima[cIso]);
+    var cdia = climaDia(week, cIso);
+    var mm = numOr(cdia.mm);
     totalChuva += mm; if (mm > 0) diasChuva++;
+    var pratCls = cdia.praticavel === 'Praticável' ? 'prat-ok'
+      : cdia.praticavel === 'Parcial' ? 'prat-parcial'
+      : cdia.praticavel === 'Impraticável' ? 'prat-nao' : '';
+    var diaFech = e.dias && e.dias[cIso] && e.dias[cIso].fechado;
     climaDias.push('<td><small>' + ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'][ci] + ' ' +
       fmtDate(cday).slice(0, 5) + '</small><br>' +
       '<input type="number" min="0" step="0.1" class="mini-input num clima-input no-print" data-clima="' +
-      cIso + '" value="' + (week.clima[cIso] !== undefined ? esc(week.clima[cIso]) : '') +
-      '" title="Chuva do dia (mm) — mesmo lançamento do painel">' +
-      '<span class="print-only">' + (mm ? String(mm).replace('.', ',') + ' mm' : '—') + '</span></td>');
+      cIso + '" value="' + esc(cdia.mm) +
+      '" title="Chuva do dia (mm) — mesmo lançamento do Diário e do painel"' +
+      (diaFech ? ' disabled title="Dia fechado no Diário — reabra para editar"' : '') + '>' +
+      '<span class="print-only">' + (mm ? String(mm).replace('.', ',') + ' mm' : '—') + '</span>' +
+      (cdia.praticavel
+        ? '<br><small class="clima-prat ' + pratCls + '">' + esc(cdia.praticavel) + '</small>' : '') +
+      '</td>');
   }
   h += '<div class="op-cols"><div><h3>Recursos da semana (prev. × real)</h3>' +
     resBar('MOD', 'MOD', totMOD) + resBar('MOI', 'MOI', totMOI) +
@@ -2210,7 +2467,7 @@ function renderOnePage(model, metrics, entries) {
     var iso2 = dateToISO(cday2);
     climaInputs += '<label>' + dayNames[cj] + ' ' + fmtDate(cday2).slice(0, 5) +
       '<input type="number" min="0" step="0.1" data-clima="' + iso2 + '" value="' +
-      (week.clima[iso2] !== undefined ? esc(week.clima[iso2]) : '') + '"></label>';
+      esc(climaDia(week, iso2).mm) + '"></label>';
   }
   h += '<details class="op-editor"><summary>Dados da semana e do projeto (lançamentos)</summary>' +
     '<div class="form-grid">' +
@@ -2452,23 +2709,32 @@ function renderHistogramaTab(model, metrics, entries) {
     'Totais = soma das funções da classe na semana (o SUMIFS dos modelos).</p>';
   HIST_CATS.forEach(function (cat) {
     var pairs = weekKeys.map(function (k) {
-      var t = efetivoTotals(getWeek(e, k).efetivo[cat.key]);
+      var t = efetivoTotalsSemana(e, k, cat.key);
       return { label: fmtDate(isoToDate(k)).slice(0, 5), prev: t.prev, real: t.real };
     });
     h += '<h3>' + cat.label + '</h3>' + renderBarChartSVG(pairs);
+    var tot = efetivoTotalsSemana(e, wk, cat.key);
     var frows = week.efetivo[cat.key].funcoes.map(function (f, i) {
+      var realCell = tot.fromDiario
+        ? '<input type="number" min="0" class="mini-input num input-locked" readonly value="' +
+          diarioRealFuncao(e, wk, cat.key, f.nome) +
+          '" title="Realizado calculado do Diário (soma dos dias) — edite os dias na aba Diário">'
+        : '<input type="number" min="0" class="mini-input num" data-func-field="real" data-cat="' +
+          cat.key + '" data-idx="' + i + '" value="' + esc(f.real) + '">';
       return '<tr><td><input type="text" class="mini-input wide" data-func-field="nome" data-cat="' +
         cat.key + '" data-idx="' + i + '" value="' + esc(f.nome) + '"></td>' +
         '<td><input type="number" min="0" class="mini-input num" data-func-field="prev" data-cat="' +
         cat.key + '" data-idx="' + i + '" value="' + esc(f.prev) + '"></td>' +
-        '<td><input type="number" min="0" class="mini-input num" data-func-field="real" data-cat="' +
-        cat.key + '" data-idx="' + i + '" value="' + esc(f.real) + '"></td>' +
+        '<td>' + realCell + '</td>' +
         '<td><button type="button" class="btn-mini" data-action="del-func" data-cat="' + cat.key +
         '" data-idx="' + i + '">excluir</button></td></tr>';
     }).join('');
-    var tot = efetivoTotals(week.efetivo[cat.key]);
     h += '<p class="muted">Lançamento da semana de ' + fmtDate(m.statusDate) + ' — total: ' +
-      tot.prev + ' prev. × ' + tot.real + ' real</p>' +
+      tot.prev + ' prev. × ' + tot.real + ' real' +
+      (tot.fromDiario
+        ? ' · <strong>realizado calculado do Diário</strong> (soma dos dias lançados — ' +
+          'para corrigir, edite os dias na aba Diário)'
+        : '') + '</p>' +
       '<div class="table-wrap"><table class="schedule"><thead><tr><th>Função / Equipamento</th>' +
       '<th class="num">Previsto</th><th class="num">Realizado</th><th></th></tr></thead><tbody>' +
       frows + '</tbody></table></div>' +
@@ -2498,6 +2764,272 @@ function renderHistogramaTab(model, metrics, entries) {
     (srows || '<tr><td colspan="8" class="muted center">Nenhuma subcontratada lançada.</td></tr>') +
     '</tbody></table></div>' +
     '<p><button type="button" class="btn-secondary" data-action="add-sub">Adicionar subcontratada</button></p>';
+  return h;
+}
+
+/* ==================== Aba Diário (RDO do dia) ====================
+ * O fato nasce no dia; a semana é consolidação (ver bloco de helpers
+ * "Diário de Obras"). O clima editado aqui é o MESMO week.clima[ISO]
+ * do bloco Clima da One Page e do painel; o efetivo do dia alimenta o
+ * realizado semanal (soma dos dias) na grade de Histogramas. */
+function diaOpts(list, selected, emptyLabel) {
+  var out = '<option value="">' + (emptyLabel || '—') + '</option>';
+  list.forEach(function (v) {
+    out += '<option value="' + esc(v) + '"' + (v === selected ? ' selected' : '') + '>' +
+      esc(v) + '</option>';
+  });
+  return out;
+}
+function renderDiarioTab(model, metrics, entries, diaISO) {
+  var e = entries, m = metrics;
+  var wk = weekKeyOf(m.statusDate);
+  var week = getWeek(e, wk);
+  var start = weekStartMonday(m.statusDate);
+  var sel = (diaISO && isoToDate(diaISO)) ? diaISO : dateToISO(m.statusDate);
+  var selDate = isoToDate(sel);
+  if (selDate < start || selDate > addDays(start, 6)) sel = dateToISO(m.statusDate);
+  var dia = getDia(e, sel);
+  var cd = climaDia(week, sel);
+  var comp = diarioCompletude(e, m.statusDate);
+  var fechado = !!dia.fechado;
+  var dis = fechado ? ' disabled' : '';
+  var dayNames = ['segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira',
+    'sexta-feira', 'sábado', 'domingo'];
+  var dayShort = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
+
+  var h = '<div class="diario-ui">';
+  h += '<h2>Diário de Obra (RDO) — ' + dayNames[(selDate.getDay() + 6) % 7] + ', ' +
+    fmtDate(selDate) + '</h2>' +
+    '<p class="muted">Diário: <strong>' + comp.lancados + ' de ' + comp.total +
+    ' dias lançados</strong> nesta semana (segunda até a data de status). ' +
+    'O fato nasce no dia: clima, efetivo, atividades, ocorrências e materiais lançados aqui ' +
+    'consolidam a semana — sem redigitação.</p>';
+
+  // Seletor de dia (seg–dom da semana corrente)
+  var selBtns = '';
+  for (var bi = 0; bi < 7; bi++) {
+    var bIso = dateToISO(addDays(start, bi));
+    var bDia = e.dias ? e.dias[bIso] : null;
+    var tem = diaTemConteudo(bDia, climaDia(week, bIso));
+    selBtns += '<button type="button" class="dia-btn' + (bIso === sel ? ' active' : '') +
+      '" data-action="dia-sel" data-dia="' + bIso + '">' + dayShort[bi] + ' ' +
+      fmtDate(addDays(start, bi)).slice(0, 5) +
+      (bDia && bDia.fechado ? ' ✓' : tem ? ' ●' : '') + '</button>';
+  }
+  h += '<div class="dia-selector">' + selBtns + '</div>';
+  h += '<p>' +
+    (fechado
+      ? '<span class="cnt cnt-done">Dia fechado</span> <button type="button" class="btn-secondary" ' +
+        'data-action="dia-reabrir" data-dia="' + sel + '">Reabrir dia</button>'
+      : '<button type="button" class="btn-secondary" data-action="dia-fechar" data-dia="' + sel +
+        '">Fechar o dia</button>') +
+    ' <button type="button" class="btn-secondary" data-action="print-rdo" data-dia="' + sel +
+    '">Imprimir RDO do dia</button></p>';
+
+  // Clima do dia — MESMA fonte do bloco Clima da One Page e do painel
+  h += '<h3>Clima do dia</h3><div class="form-grid">' +
+    '<label>Chuva (mm)<input type="number" min="0" step="0.1" data-clima="' + sel + '" value="' +
+    esc(cd.mm) + '"' + dis + '></label>' +
+    '<label>Condição do tempo<select data-dia-clima="condicao" data-dia="' + sel + '"' + dis + '>' +
+    diaOpts(CLIMA_CONDICOES, cd.condicao) + '</select></label>' +
+    '<label>Dia praticável<select data-dia-clima="praticavel" data-dia="' + sel + '"' + dis + '>' +
+    diaOpts(CLIMA_PRATICAVEL, cd.praticavel) + '</select></label></div>';
+
+  // Efetivo e equipamentos do dia (listas-semente = as da grade semanal)
+  HIST_CATS.forEach(function (cat) {
+    var rows = week.efetivo[cat.key].funcoes.map(function (f) {
+      var v = (dia.efetivo[cat.key] || {})[f.nome] || { p: '', r: '' };
+      return '<tr><td>' + esc(f.nome) + '</td>' +
+        '<td><input type="number" min="0" class="mini-input num" data-dia-ef-cat="' + cat.key +
+        '" data-dia-ef-nome="' + esc(f.nome) + '" data-dia-ef-field="p" data-dia="' + sel +
+        '" value="' + esc(v.p) + '"' + dis + '></td>' +
+        '<td><input type="number" min="0" class="mini-input num" data-dia-ef-cat="' + cat.key +
+        '" data-dia-ef-nome="' + esc(f.nome) + '" data-dia-ef-field="r" data-dia="' + sel +
+        '" value="' + esc(v.r) + '"' + dis + '></td></tr>';
+    }).join('');
+    h += '<h3>' + (cat.key === 'EQUIP' ? 'Equipamentos do dia' : 'Efetivo do dia — ' + cat.label) +
+      '</h3>' +
+      (rows
+        ? '<div class="table-wrap"><table class="schedule"><thead><tr><th>' +
+          (cat.key === 'EQUIP' ? 'Equipamento' : 'Função') +
+          '</th><th class="num">Programado</th><th class="num">Realizado</th></tr></thead><tbody>' +
+          rows + '</tbody></table></div>'
+        : '<p class="muted">Nenhuma função/equipamento na lista da semana (aba Histogramas).</p>');
+  });
+  h += '<p class="muted">Com dias de Diário lançados, o <strong>realizado da semana</strong> na aba ' +
+    'Histogramas (e no bloco Recursos da One Page) passa a ser a soma dos dias — calculado e ' +
+    'travado lá. O programado da semana continua na grade semanal.</p>';
+
+  // Atividades do dia
+  var arows = dia.atividades.map(function (a, i) {
+    return '<tr><td><input type="text" class="mini-input wide" data-dia-field="texto" ' +
+      'data-dia-list="atividades" data-dia="' + sel + '" data-idx="' + i + '" value="' +
+      esc(a.texto) + '"' + dis + '></td>' +
+      '<td><select data-dia-field="situacao" data-dia-list="atividades" data-dia="' + sel +
+      '" data-idx="' + i + '"' + dis + '>' + diaOpts(DIA_SITUACOES, a.situacao) + '</select></td>' +
+      '<td><select data-dia-field="codigo" data-dia-list="atividades" data-dia="' + sel +
+      '" data-idx="' + i + '"' + dis + '>' + diaOpts(DIA_CODIGOS, a.codigo) + '</select></td>' +
+      '<td><button type="button" class="btn-mini" data-action="dia-del-atividade" data-dia="' + sel +
+      '" data-idx="' + i + '"' + dis + '>excluir</button></td></tr>';
+  }).join('');
+  h += '<h3>Atividades do dia</h3>' +
+    '<div class="table-wrap"><table class="schedule"><thead><tr><th>Atividade</th><th>Situação</th>' +
+    '<th>Código</th><th></th></tr></thead><tbody>' +
+    (arows || '<tr><td colspan="4" class="muted center">Nenhuma atividade lançada neste dia.</td></tr>') +
+    '</tbody></table></div>' +
+    '<p class="muted">Códigos da Programação Semanal (RETA): P · R · F · N · PA. Este é o registro ' +
+    'do dia — a programação de 15 dias segue na aba Programação Quinzenal.</p>' +
+    '<p><button type="button" class="btn-secondary" data-action="dia-add-atividade" data-dia="' +
+    sel + '"' + dis + '>Adicionar atividade</button></p>';
+
+  // Ocorrências do dia
+  var orows = dia.ocorrencias.map(function (o, i) {
+    var causaOpts = '<option value="">—</option>' + CAUSAS_DESVIO.map(function (c) {
+      return '<option value="' + c.code + '"' + (c.code === o.causa ? ' selected' : '') + '>' +
+        c.code + ' — ' + esc(c.label) + '</option>';
+    }).join('');
+    return '<tr><td><input type="text" class="mini-input wide" data-dia-field="texto" ' +
+      'data-dia-list="ocorrencias" data-dia="' + sel + '" data-idx="' + i + '" value="' +
+      esc(o.texto) + '"' + dis + '></td>' +
+      '<td><select data-dia-field="causa" data-dia-list="ocorrencias" data-dia="' + sel +
+      '" data-idx="' + i + '"' + dis + '>' + causaOpts + '</select></td>' +
+      '<td><input type="number" min="0" step="0.5" class="mini-input num" data-dia-field="horasParadas" ' +
+      'data-dia-list="ocorrencias" data-dia="' + sel + '" data-idx="' + i + '" value="' +
+      esc(o.horasParadas) + '"' + dis + '></td>' +
+      '<td><button type="button" class="btn-mini" data-action="dia-del-ocorrencia" data-dia="' + sel +
+      '" data-idx="' + i + '"' + dis + '>excluir</button></td></tr>';
+  }).join('');
+  h += '<h3>Ocorrências do dia</h3>' +
+    '<div class="table-wrap"><table class="schedule"><thead><tr><th>Ocorrência</th><th>Causa</th>' +
+    '<th class="num">Horas paradas</th><th></th></tr></thead><tbody>' +
+    (orows || '<tr><td colspan="4" class="muted center">Nenhuma ocorrência lançada neste dia.</td></tr>') +
+    '</tbody></table></div>' +
+    '<p class="muted">As ocorrências da semana aparecem automaticamente nos Pontos de atenção ' +
+    'da One Page.</p>' +
+    '<p><button type="button" class="btn-secondary" data-action="dia-add-ocorrencia" data-dia="' +
+    sel + '"' + dis + '>Adicionar ocorrência</button></p>';
+
+  // Materiais recebidos no dia
+  var mrows = dia.materiais.map(function (mt, i) {
+    function mcell(field, type, val, cls) {
+      return '<td><input type="' + type + '" class="mini-input' + (cls ? ' ' + cls : '') +
+        '" data-dia-field="' + field + '" data-dia-list="materiais" data-dia="' + sel +
+        '" data-idx="' + i + '" value="' + esc(val || '') + '"' + dis + '></td>';
+    }
+    return '<tr>' + mcell('material', 'text', mt.material, 'wide') +
+      mcell('fornecedor', 'text', mt.fornecedor, 'wide') + mcell('nf', 'text', mt.nf) +
+      mcell('quantidade', 'text', mt.quantidade, 'num') +
+      '<td><input type="checkbox" data-dia-field="conferido" data-dia-list="materiais" data-dia="' +
+      sel + '" data-idx="' + i + '"' + (mt.conferido ? ' checked' : '') + dis + '></td>' +
+      '<td><button type="button" class="btn-mini" data-action="dia-del-material" data-dia="' + sel +
+      '" data-idx="' + i + '"' + dis + '>excluir</button></td></tr>';
+  }).join('');
+  h += '<h3>Materiais recebidos no dia</h3>' +
+    '<div class="table-wrap"><table class="schedule"><thead><tr><th>Material</th><th>Fornecedor</th>' +
+    '<th>NF</th><th>Quantidade</th><th>Conferido</th><th></th></tr></thead><tbody>' +
+    (mrows || '<tr><td colspan="6" class="muted center">Nenhum material recebido neste dia.</td></tr>') +
+    '</tbody></table></div>' +
+    '<p><button type="button" class="btn-secondary" data-action="dia-add-material" data-dia="' +
+    sel + '"' + dis + '>Adicionar material</button></p>';
+
+  // Fotos do dia (até 4 — mesmo mecanismo de redução da One Page)
+  h += '<h3>Fotos do dia</h3><div class="op-fotos">' +
+    dia.fotos.map(function (f, i) {
+      return '<figure><img src="' + f + '" alt="Foto do dia ' + (i + 1) + '">' +
+        '<button type="button" class="btn-mini" data-action="foto-dia-del" data-dia="' + sel +
+        '" data-idx="' + i + '"' + dis + '>remover</button></figure>';
+    }).join('') +
+    (dia.fotos.length < 4 && !fechado
+      ? '<button type="button" class="btn-secondary" data-action="foto-dia-add" data-dia="' + sel +
+        '">Adicionar foto</button>' : '') +
+    '</div>' +
+    (dia.fotos.length >= 4 ? '<p class="muted">Limite de 4 fotos por dia.</p>' : '');
+
+  // Adendos (sempre abertos — é a correção do dia fechado)
+  h += '<h3>Adendos</h3>' +
+    (dia.adendos.length
+      ? '<ul class="op-list">' + dia.adendos.map(function (a) {
+          return '<li><strong>' + (a.quando ? fmtDate(isoToDate(a.quando)) : '') + ':</strong> ' +
+            esc(a.texto) + '</li>';
+        }).join('') + '</ul>'
+      : '<p class="muted">Nenhum adendo. O adendo acrescenta uma nota datada sem alterar o ' +
+        'lançamento original — é a forma de corrigir um dia já fechado.</p>') +
+    '<p><textarea id="adendo-texto" rows="2" placeholder="Texto do adendo"></textarea> ' +
+    '<button type="button" class="btn-secondary" data-action="adendo-add" data-dia="' + sel +
+    '">Adicionar adendo</button></p>';
+  h += '</div>'; // .diario-ui
+
+  /* ===== Folha do RDO (impressão) — padrão print-only da One Page ===== */
+  var pj = normalizeProjeto(e.projeto);
+  function rdoLinhas(catKey) {
+    return week.efetivo[catKey].funcoes.map(function (f) {
+      var v = (dia.efetivo[catKey] || {})[f.nome] || { p: '', r: '' };
+      if (String(v.p) === '' && String(v.r) === '') return '';
+      return '<tr><td>' + esc(f.nome) + '</td><td class="num">' + esc(v.p || '—') +
+        '</td><td class="num">' + esc(v.r || '—') + '</td></tr>';
+    }).join('');
+  }
+  var rdoEf = rdoLinhas('MOD') + rdoLinhas('MOI');
+  var rdoEq = rdoLinhas('EQUIP');
+  h += '<section class="rdo-print">' +
+    '<h2>Diário de Obra (RDO)</h2>' +
+    '<p><strong>' + esc(pj.projeto || model.name) + '</strong>' +
+    (pj.contratoNumero ? ' · Contrato ' + esc(pj.contratoNumero) : '') +
+    (pj.obra ? ' · Obra: ' + esc(pj.obra) : '') + '</p>' +
+    '<p>Data: <strong>' + fmtDate(selDate) + '</strong> (' + dayNames[(selDate.getDay() + 6) % 7] + ')' +
+    (e.meta.responsavel ? ' · Responsável: ' + esc(e.meta.responsavel) : '') + '</p>' +
+    '<h3>Clima</h3><p>Condição: ' + esc(cd.condicao || '—') + ' · Chuva: ' +
+    (String(cd.mm) !== '' ? String(cd.mm).replace('.', ',') + ' mm' : '—') +
+    ' · Dia: ' + esc(cd.praticavel || '—') + '</p>' +
+    '<h3>Efetivo (MOD + MOI)</h3>' +
+    (rdoEf
+      ? '<table class="schedule"><thead><tr><th>Função</th><th class="num">Programado</th>' +
+        '<th class="num">Realizado</th></tr></thead><tbody>' + rdoEf + '</tbody></table>'
+      : '<p>Sem efetivo lançado.</p>') +
+    '<h3>Equipamentos</h3>' +
+    (rdoEq
+      ? '<table class="schedule"><thead><tr><th>Equipamento</th><th class="num">Programado</th>' +
+        '<th class="num">Realizado</th></tr></thead><tbody>' + rdoEq + '</tbody></table>'
+      : '<p>Sem equipamentos lançados.</p>') +
+    '<h3>Atividades do dia</h3>' +
+    (dia.atividades.length
+      ? '<ul>' + dia.atividades.map(function (a) {
+          return '<li>' + esc(a.texto) + (a.situacao ? ' — ' + esc(a.situacao) : '') +
+            (a.codigo ? ' (' + esc(a.codigo) + ')' : '') + '</li>';
+        }).join('') + '</ul>'
+      : '<p>Sem atividades lançadas.</p>') +
+    '<h3>Ocorrências</h3>' +
+    (dia.ocorrencias.length
+      ? '<ul>' + dia.ocorrencias.map(function (o) {
+          return '<li>' + esc(o.texto) + (o.causa ? ' (' + o.causa + ')' : '') +
+            (String(o.horasParadas) !== '' ? ' — ' + String(o.horasParadas).replace('.', ',') +
+              ' h de paralisação' : '') + '</li>';
+        }).join('') + '</ul>'
+      : '<p>Sem ocorrências.</p>') +
+    '<h3>Materiais recebidos</h3>' +
+    (dia.materiais.length
+      ? '<table class="schedule"><thead><tr><th>Material</th><th>Fornecedor</th><th>NF</th>' +
+        '<th>Quantidade</th><th>Conferido</th></tr></thead><tbody>' +
+        dia.materiais.map(function (mt) {
+          return '<tr><td>' + esc(mt.material) + '</td><td>' + esc(mt.fornecedor) + '</td><td>' +
+            esc(mt.nf) + '</td><td>' + esc(mt.quantidade) + '</td><td>' +
+            (mt.conferido ? 'Sim' : 'Não') + '</td></tr>';
+        }).join('') + '</tbody></table>'
+      : '<p>Nenhum material recebido.</p>') +
+    (dia.fotos.length
+      ? '<h3>Fotos</h3><div class="rdo-fotos">' + dia.fotos.map(function (f) {
+          return '<img src="' + f + '" alt="Foto do dia">';
+        }).join('') + '</div>'
+      : '') +
+    (dia.adendos.length
+      ? '<h3>Adendos</h3><ul>' + dia.adendos.map(function (a) {
+          return '<li><strong>' + (a.quando ? fmtDate(isoToDate(a.quando)) : '') + ':</strong> ' +
+            esc(a.texto) + '</li>';
+        }).join('') + '</ul>'
+      : '') +
+    '<div class="rdo-sign"><div>Responsável pela obra</div><div>Fiscalização/Cliente</div></div>' +
+    '<p class="op-foot">CZZ - Gestão · Diário de ' + fmtDate(selDate) + ' · ' +
+    (fechado ? 'dia fechado' : 'dia em lançamento') + '</p></section>';
   return h;
 }
 
@@ -2644,7 +3176,7 @@ function decodeFileText(buffer) {
 }
 
 function initApp() {
-  var TABS = ['onepage', 'painel', 'cronograma', 'curvas', 'desvios',
+  var TABS = ['onepage', 'diario', 'painel', 'cronograma', 'curvas', 'desvios',
     'pendencias', 'histogramas', 'quinzenal'];
   var state = {
     model: null, metrics: null,
@@ -2653,6 +3185,7 @@ function initApp() {
     entries: null, projectKey: '',
     projetoForm: loadProjetoDraft(), editingProjeto: false,
     devFilter: 'atrasadas', editorOpen: false,
+    diarioDia: null, fotoDia: null,
     view: { search: '', statusFilter: 'todas', maxLevel: 0, collapsed: new Set(), qCollapsed: new Set() },
     detailUid: null
   };
@@ -2715,6 +3248,7 @@ function initApp() {
       if (pj.dataRelatorio && isoToDate(pj.dataRelatorio)) {
         state.statusDate = isoToDate(pj.dataRelatorio);
         el('status-date').value = pj.dataRelatorio;
+        state.diarioDia = dateToISO(state.statusDate);
       }
       saveEntries(state.projectKey, state.entries);
       state.editingProjeto = false;
@@ -2755,6 +3289,8 @@ function initApp() {
       var ed2 = (vop && typeof vop.querySelector === 'function')
         ? vop.querySelector('.op-editor') : null;
       if (ed2 && state.editorOpen) ed2.open = true;
+    } else if (state.tab === 'diario') {
+      el('view-diario').innerHTML = renderDiarioTab(m, mt, e, state.diarioDia);
     } else if (state.tab === 'painel') {
       el('view-painel').innerHTML = renderPanel(m, mt);
       Array.prototype.forEach.call(
@@ -2859,7 +3395,32 @@ function initApp() {
       return saveAndRender();
     }
     var clima = t.getAttribute('data-clima');
-    if (clima) { wk.clima[clima] = t.value; return saveAndRender(); }
+    if (clima) { setClimaDia(wk, clima, { mm: t.value }); return saveAndRender(); }
+    var dclima = t.getAttribute('data-dia-clima');
+    if (dclima) {
+      // Condição/praticável do dia: MESMO objeto de clima da semana
+      // (fonte única — o mm é o data-clima acima)
+      var dcp = {}; dcp[dclima] = t.value;
+      setClimaDia(wk, t.getAttribute('data-dia'), dcp);
+      return saveAndRender();
+    }
+    var defc = t.getAttribute('data-dia-ef-cat');
+    if (defc) {
+      var diaEf = getDia(state.entries, t.getAttribute('data-dia'));
+      if (!diaEf.efetivo[defc]) diaEf.efetivo[defc] = {};
+      var cellEf = diaEf.efetivo[defc][t.getAttribute('data-dia-ef-nome')];
+      if (!cellEf) cellEf = diaEf.efetivo[defc][t.getAttribute('data-dia-ef-nome')] = { p: '', r: '' };
+      cellEf[t.getAttribute('data-dia-ef-field')] = t.value;
+      return saveAndRender();
+    }
+    var dfield = t.getAttribute('data-dia-field');
+    if (dfield) {
+      var diaF = getDia(state.entries, t.getAttribute('data-dia'));
+      var listF = diaF[t.getAttribute('data-dia-list')];
+      var itemDia = listF ? listF[+t.getAttribute('data-idx')] : null;
+      if (itemDia) itemDia[dfield] = (t.type === 'checkbox') ? t.checked : t.value;
+      return saveAndRender();
+    }
     var rt = t.getAttribute('data-res-total');
     if (rt) {
       // Recursos da semana: editar o total grava na grade de histogramas
@@ -2951,6 +3512,46 @@ function initApp() {
       state.entries.rev = (state.entries.rev || 0) + 1;
     } else if (action === 'print-onepage') {
       state.tab = 'onepage'; render(); window.print(); return;
+    } else if (action === 'dia-sel') {
+      state.diarioDia = t.getAttribute('data-dia');
+      render(); return;
+    } else if (action === 'dia-add-atividade') {
+      getDia(state.entries, t.getAttribute('data-dia')).atividades.push(
+        { texto: '', situacao: '', codigo: '' });
+    } else if (action === 'dia-del-atividade') {
+      getDia(state.entries, t.getAttribute('data-dia')).atividades.splice(idx, 1);
+    } else if (action === 'dia-add-ocorrencia') {
+      getDia(state.entries, t.getAttribute('data-dia')).ocorrencias.push(
+        { texto: '', causa: '', horasParadas: '' });
+    } else if (action === 'dia-del-ocorrencia') {
+      getDia(state.entries, t.getAttribute('data-dia')).ocorrencias.splice(idx, 1);
+    } else if (action === 'dia-add-material') {
+      getDia(state.entries, t.getAttribute('data-dia')).materiais.push(
+        { material: '', fornecedor: '', nf: '', quantidade: '', conferido: false });
+    } else if (action === 'dia-del-material') {
+      getDia(state.entries, t.getAttribute('data-dia')).materiais.splice(idx, 1);
+    } else if (action === 'dia-fechar') {
+      getDia(state.entries, t.getAttribute('data-dia')).fechado = true;
+    } else if (action === 'dia-reabrir') {
+      getDia(state.entries, t.getAttribute('data-dia')).fechado = false;
+    } else if (action === 'adendo-add') {
+      var atx = el('adendo-texto');
+      if (atx && atx.value.trim()) {
+        addAdendo(getDia(state.entries, t.getAttribute('data-dia')), atx.value.trim(),
+          dateToISO(new Date()));
+      }
+    } else if (action === 'foto-dia-add') {
+      state.fotoDia = t.getAttribute('data-dia');
+      el('foto-diario-input').click(); return;
+    } else if (action === 'foto-dia-del') {
+      getDia(state.entries, t.getAttribute('data-dia')).fotos.splice(idx, 1);
+    } else if (action === 'print-rdo') {
+      state.diarioDia = t.getAttribute('data-dia');
+      state.tab = 'diario'; render();
+      document.body.classList.add('printing-rdo');
+      window.print();
+      document.body.classList.remove('printing-rdo');
+      return;
     } else if (action === 'foto-add') {
       el('foto-input').click(); return;
     } else if (action === 'foto-del') {
@@ -2960,10 +3561,10 @@ function initApp() {
     }
     saveAndRender();
   });
-  el('foto-input').addEventListener('change', function () {
-    var file = el('foto-input').files[0];
-    el('foto-input').value = '';
-    if (!file || !state.entries) return;
+  /* Redução de foto no navegador (máx. 1200 px, JPEG) — o MESMO
+   * mecanismo das fotos da semana (One Page) e das fotos do dia
+   * (Diário, até 4/dia). */
+  function processFoto(file, onReady) {
     var img = new Image();
     var url = URL.createObjectURL(file);
     img.onload = function () {
@@ -2974,13 +3575,29 @@ function initApp() {
       canvas.width = Math.round(img.width * scale);
       canvas.height = Math.round(img.height * scale);
       canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-      if (state.entries.fotos.length < 2) {
-        state.entries.fotos.push(canvas.toDataURL('image/jpeg', 0.8));
-      }
-      saveAndRender();
+      onReady(canvas.toDataURL('image/jpeg', 0.8));
     };
     img.onerror = function () { URL.revokeObjectURL(url); };
     img.src = url;
+  }
+  el('foto-input').addEventListener('change', function () {
+    var file = el('foto-input').files[0];
+    el('foto-input').value = '';
+    if (!file || !state.entries) return;
+    processFoto(file, function (dataUrl) {
+      if (state.entries.fotos.length < 2) state.entries.fotos.push(dataUrl);
+      saveAndRender();
+    });
+  });
+  el('foto-diario-input').addEventListener('change', function () {
+    var file = el('foto-diario-input').files[0];
+    el('foto-diario-input').value = '';
+    if (!file || !state.entries || !state.fotoDia) return;
+    var diaFoto = getDia(state.entries, state.fotoDia);
+    processFoto(file, function (dataUrl) {
+      if (diaFoto.fotos.length < 4) diaFoto.fotos.push(dataUrl);
+      saveAndRender();
+    });
   });
   el('btn-export').addEventListener('click', function () {
     if (!state.entries) return;
@@ -3060,6 +3677,7 @@ function initApp() {
           defaultContractualDate(model);
         state.editingProjeto = false;
         state.tab = 'onepage';
+        state.diarioDia = dateToISO(state.statusDate);
         el('status-date').value = toInputDate(state.statusDate);
         el('contractual-date').value = toInputDate(state.contractualDate);
         el('filter-search').value = '';
@@ -3124,6 +3742,7 @@ function initApp() {
   });
   el('status-date').addEventListener('change', function (e) {
     state.statusDate = fromInputDate(e.target.value) || state.statusDate;
+    state.diarioDia = dateToISO(state.statusDate);
     recompute();
   });
   el('contractual-date').addEventListener('change', function (e) {
@@ -3228,6 +3847,28 @@ if (typeof module !== 'undefined' && module.exports) {
     renderPendenciasTab: renderPendenciasTab,
     renderHistogramaTab: renderHistogramaTab,
     renderQuinzenalTab: renderQuinzenalTab,
+    /* Diário de Obras (RDO) */
+    CLIMA_CONDICOES: CLIMA_CONDICOES,
+    CLIMA_PRATICAVEL: CLIMA_PRATICAVEL,
+    DIA_SITUACOES: DIA_SITUACOES,
+    DIA_CODIGOS: DIA_CODIGOS,
+    normalizeClimaValue: normalizeClimaValue,
+    normalizeClimaMap: normalizeClimaMap,
+    climaDia: climaDia,
+    setClimaDia: setClimaDia,
+    emptyDia: emptyDia,
+    normalizeDia: normalizeDia,
+    normalizeDias: normalizeDias,
+    getDia: getDia,
+    semanaDiasISOs: semanaDiasISOs,
+    diaTemConteudo: diaTemConteudo,
+    diarioCompletude: diarioCompletude,
+    ocorrenciasSemana: ocorrenciasSemana,
+    addAdendo: addAdendo,
+    semanaTemDiario: semanaTemDiario,
+    diarioRealFuncao: diarioRealFuncao,
+    efetivoTotalsSemana: efetivoTotalsSemana,
+    renderDiarioTab: renderDiarioTab,
     fmtDate: fmtDate, fmtPct: fmtPct, fmtPP: fmtPP
   };
 }

@@ -6,7 +6,9 @@
  *      é a soma da grade nos dois lugares. Terceirizadas: o bloco edita a
  *      MESMA tabela de subcontratadas da aba Histogramas;
  *  (b) Clima editável no bloco: total e dias com chuva recalculados; o
- *      campo do bloco e o do painel são o mesmo lançamento (data-clima);
+ *      campo do bloco e o do painel são o mesmo lançamento (data-clima)
+ *      [15/12/2026: o valor é o objeto {mm, condicao, praticavel} do
+ *      Diário de Obras — ver suíte test-diario.js];
  *  (c) SSMA editável no bloco: bloco e painel usam o mesmo data-week-bind;
  *      o valor aparece na One Page e no JSON exportado (round-trip);
  *  (d) Programação: janela de 15 dias (segunda da semana de status + 14);
@@ -104,8 +106,11 @@ console.log('=== (b) Clima — editável no bloco, total recalculado ===');
   check('campo do bloco usa data-clima (mesmo lançamento do painel)',
     count(op, 'data-clima="' + app.dateToISO(win.start) + '"') >= 2, true);
   const rt = app.normalizeEntries(JSON.parse(JSON.stringify(e)));
+  /* Ajuste 15/12/2026 (Diário de Obras): o clima virou o objeto
+   * {mm, condicao, praticavel} — a asserção lê `.mm`; o comportamento
+   * provado (mesmo dado, round-trip sem perda) é o mesmo. */
   check('round-trip JSON: clima preservado',
-    rt.weeks[wkKey].clima['2027-01-20'], '2');
+    rt.weeks[wkKey].clima['2027-01-20'].mm, '2');
 }
 
 console.log('=== (c) SSMA — editável no bloco (mesmo campo do painel) ===');

@@ -318,6 +318,26 @@ table.clima { border-collapse: collapse; }
 table.clima td { border: 1px solid var(--bege); padding: 5px 8px; text-align: center;
   font-size: 13px; background: #fff; }
 .clima-input { max-width: 66px; text-align: center; }
+.clima-prat { font-weight: 700; }
+.clima-prat.prat-ok { color: var(--verde); }
+.clima-prat.prat-parcial { color: var(--dourado-escuro); }
+.clima-prat.prat-nao { color: var(--vermelho); }
+
+/* Diário de Obra (RDO) */
+.dia-selector { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0; }
+.dia-btn { padding: 7px 12px; border: 1px solid var(--bege); border-radius: 999px;
+  background: #fff; color: var(--verde-escuro); font: inherit; font-size: 13px;
+  font-weight: 600; cursor: pointer; }
+.dia-btn.active { background: var(--verde); color: #fff; border-color: var(--verde); }
+.diario-ui textarea { width: 100%; max-width: 560px; font: inherit; font-size: 13.5px;
+  padding: 7px 9px; border: 1px solid var(--bege); border-radius: 6px; background: #fff;
+  resize: vertical; vertical-align: middle; }
+.rdo-print { display: none; }
+.rdo-fotos { display: flex; gap: 10px; flex-wrap: wrap; }
+.rdo-fotos img { max-width: 260px; border: 1px solid var(--bege); border-radius: 6px; }
+.rdo-sign { display: flex; gap: 60px; margin-top: 48px; }
+.rdo-sign div { flex: 1; text-align: center; border-top: 1px solid #333; padding-top: 6px;
+  font-size: 13.5px; }
 .op-ssma { width: 100%; font: inherit; font-size: 13.5px; padding: 7px 9px;
   border: 1px solid var(--bege); border-radius: 6px; background: #fff; resize: vertical; }
 .input-locked { background: var(--bege-claro); color: var(--cinza); }
@@ -360,7 +380,7 @@ table.quinzenal td.q-track-cell, table.quinzenal th.q-track-cell { min-width: 42
   main { max-width: none; padding: 0; }
   #import-screen { display: none !important; }
   #view-painel, #view-cronograma, #view-curvas, #view-desvios,
-  #view-pendencias, #view-histogramas, #view-quinzenal { display: none !important; }
+  #view-pendencias, #view-histogramas, #view-quinzenal, #view-diario { display: none !important; }
   #view-onepage { display: block !important; }
   .onepage h3 { margin-top: 12px; }
   .op-fotos img { max-width: 220px; }
@@ -368,4 +388,10 @@ table.quinzenal td.q-track-cell, table.quinzenal th.q-track-cell { min-width: 42
   span.print-only { display: inline; }
   small.print-only { display: inline; }
   p.print-only { display: block; }
+  /* Impressão do RDO (botão "Imprimir RDO do dia" na aba Diário):
+   * imprime a folha do dia em vez da One Page */
+  body.printing-rdo #view-onepage { display: none !important; }
+  body.printing-rdo #view-diario { display: block !important; }
+  body.printing-rdo .diario-ui { display: none !important; }
+  body.printing-rdo .rdo-print { display: block !important; }
 }

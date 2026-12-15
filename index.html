@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#587060">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
 <title>CZZ - Gestão · Gestão de Obras</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -59,10 +62,12 @@
         title="Carrega um JSON de lançamentos exportado deste projeto">Importar lançamentos</button>
       <input type="file" id="json-input" accept=".json,application/json" hidden>
       <input type="file" id="foto-input" accept="image/*" hidden>
+      <input type="file" id="foto-diario-input" accept="image/*" hidden>
     </div>
 
     <nav class="tabs">
       <button type="button" id="tab-onepage" class="tab active">One Page</button>
+      <button type="button" id="tab-diario" class="tab">Diário</button>
       <button type="button" id="tab-painel" class="tab">Painel</button>
       <button type="button" id="tab-cronograma" class="tab">Cronograma</button>
       <button type="button" id="tab-curvas" class="tab">Curva S</button>
@@ -73,6 +78,7 @@
     </nav>
 
     <div id="view-onepage"></div>
+    <div id="view-diario" hidden></div>
     <div id="view-painel" hidden></div>
 
     <div id="view-cronograma" hidden>
@@ -113,5 +119,14 @@
 </footer>
 
 <script src="app.js"></script>
+<script>
+  /* PWA básico (M7): registro defensivo do service worker — se o
+   * navegador não suportar ou o registro falhar, o app segue igual. */
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('sw.js').catch(function () { /* sem SW: app normal */ });
+    });
+  }
+</script>
 </body>
 </html>
