@@ -246,6 +246,7 @@ table.schedule .num, table.schedule th.num { text-align: right; }
 .legend .sw.bar-prev { background: var(--dourado); height: 10px; }
 .legend .sw.bar-real { background: var(--verde); height: 10px; }
 .legend .sw.prog { background: #e3dccb; height: 10px; border: 1px solid #c9c0a8; }
+.legend .sw.manual { background: var(--verde-medio); height: 10px; }
 .legend .sw.status-line { background: repeating-linear-gradient(to bottom, #b9b2a4 0 3px, transparent 3px 6px); width: 3px; height: 14px; }
 .curve .bar-prev { fill: var(--dourado); stroke: #8c6e41; stroke-width: 0.7; }
 .curve .bar-real { fill: var(--verde); stroke: #3f5145; stroke-width: 0.7; }
@@ -301,15 +302,31 @@ table.schedule .num, table.schedule th.num { text-align: right; }
 .cnt-late { background: #fde3e3; color: #a10000; }
 .cnt-ok { background: #d9e1f2; color: #1f3864; }
 .cnt-done { background: #e2efd9; color: #375623; }
-.res-row { display: grid; grid-template-columns: 110px 1fr 74px; align-items: center;
+.res-row { display: grid; grid-template-columns: 110px 1fr 205px; align-items: center;
   gap: 10px; margin: 7px 0; font-size: 13px; }
 .res-bars { display: flex; flex-direction: column; gap: 3px; }
 .res-bar { height: 9px; border-radius: 3px; min-width: 2px; }
 .res-bar.prev { background: var(--dourado); }
 .res-bar.real { background: var(--verde); }
+.res-edit { display: flex; align-items: center; gap: 5px; }
+.res-edit .mini-input.num { max-width: 82px; }
+.terc-head { margin: 10px 0 4px; font-size: 13.5px; }
+.terc-row { display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; font-size: 13px; margin: 3px 0; }
+.terc-row .mini-input.num { max-width: 82px; }
 table.clima { border-collapse: collapse; }
 table.clima td { border: 1px solid var(--bege); padding: 5px 8px; text-align: center;
   font-size: 13px; background: #fff; }
+.clima-input { max-width: 66px; text-align: center; }
+.op-ssma { width: 100%; font: inherit; font-size: 13.5px; padding: 7px 9px;
+  border: 1px solid var(--bege); border-radius: 6px; background: #fff; resize: vertical; }
+.input-locked { background: var(--bege-claro); color: var(--cinza); }
+.badge-manual { display: inline-block; padding: 0 7px; border-radius: 999px;
+  background: var(--verde-claro); color: var(--verde-escuro); border: 1px solid var(--verde-medio);
+  font-size: 11px; font-weight: 700; white-space: nowrap; }
+tr.row-manual { background: #f4f6f2; }
+/* Valores que só aparecem na impressão (os campos de edição somem) */
+.print-only { display: none; }
 .op-fotos { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-start; }
 .op-fotos figure { margin: 0; }
 .op-fotos img { max-width: 300px; width: 100%; border-radius: 8px; border: 1px solid var(--bege); display: block; }
@@ -321,13 +338,14 @@ table.clima td { border: 1px solid var(--bege); padding: 5px 8px; text-align: ce
 /* Programação Quinzenal */
 table.quinzenal td.q-track-cell, table.quinzenal th.q-track-cell { min-width: 420px; }
 .q-track { position: relative; height: 30px;
-  background: repeating-linear-gradient(to right, transparent 0, transparent calc(100%/14 - 1px), #eee7d6 calc(100%/14 - 1px), #eee7d6 calc(100%/14)); }
+  background: repeating-linear-gradient(to right, transparent 0, transparent calc(100%/15 - 1px), #eee7d6 calc(100%/15 - 1px), #eee7d6 calc(100%/15)); }
 .q-track.q-head { height: 22px; background: none; }
 .q-day { position: absolute; top: 2px; font-size: 10px; color: var(--cinza);
   transform: translateX(2px); white-space: nowrap; }
 .q-bar { position: absolute; border-radius: 3px; overflow: hidden; }
 .q-bar.prog { top: 3px; height: 9px; background: #e3dccb; border: 1px solid #c9c0a8; }
 .q-bar.real { top: 16px; height: 11px; background: #d5ddd5; }
+.q-bar.manual { top: 9px; height: 12px; background: var(--verde-medio); }
 .q-fill { height: 100%; background: var(--verde); }
 .q-mile { position: absolute; top: 5px; transform: translateX(-50%);
   color: var(--dourado-escuro); font-size: 15px; }
@@ -346,4 +364,8 @@ table.quinzenal td.q-track-cell, table.quinzenal th.q-track-cell { min-width: 42
   #view-onepage { display: block !important; }
   .onepage h3 { margin-top: 12px; }
   .op-fotos img { max-width: 220px; }
+  /* Na impressão valem os valores, não os campos de edição */
+  span.print-only { display: inline; }
+  small.print-only { display: inline; }
+  p.print-only { display: block; }
 }

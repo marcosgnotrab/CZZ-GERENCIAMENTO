@@ -157,7 +157,7 @@ console.log('=== Arquivo de validação — disciplinas, curva e One Page ===');
   check('Desvios: catálogo de causas C1–C13', devHtml.includes('C13'), true);
   const opHtml = app.renderOnePage(model, m, entries);
   ['Principais marcos', 'Resumo por disciplina', 'Pontos de atenção',
-   'Programação da próxima semana', 'Elaborado por', 'Semana 3', 'Clima da semana'
+   'Programação dos próximos 15 dias', 'Elaborado por', 'Semana 3', 'Clima da semana'
   ].forEach(function (trecho) {
     check('One Page contém "' + trecho + '"', opHtml.includes(trecho), true);
   });
@@ -196,13 +196,13 @@ console.log('=== Programação Quinzenal (arquivo de validação) ===');
   const m = app.computeMetrics(model, {});
   const win = app.fortnightWindow(m.statusDate);
   check('janela: início (segunda da semana)', app.dateToISO(win.start), '2027-01-18');
-  check('janela: fim (domingo da 2ª semana)', app.dateToISO(win.end), '2027-01-31');
+  check('janela: fim (15º dia do horizonte)', app.dateToISO(win.end), '2027-02-01');
   const byName = {};
   model.activities.forEach(a => { byName[a.name] = a; });
   check('Blocos e baldrames (18/01–29/01) na janela', app.overlapsWindow(byName['Blocos e baldrames'], m, win), true);
   check('resumo Fundacao (roll-up 04/01–29/01) na janela', app.overlapsWindow(byName['Fundacao'], m, win), true);
   check('Escavacao (04/01–15/01) fora da janela', app.overlapsWindow(byName['Escavacao'], m, win), false);
-  check('Estrutura (inicia 01/02) fora da janela', app.overlapsWindow(byName['Estrutura'], m, win), false);
+  check('Estrutura (inicia 01/02 = 15º dia) na janela', app.overlapsWindow(byName['Estrutura'], m, win), true);
   check('Alvenaria (01/03–19/03) fora da janela', app.overlapsWindow(byName['Alvenaria'], m, win), false);
   const entries = app.emptyEntries();
   const view = { qCollapsed: new Set() };

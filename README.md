@@ -51,11 +51,14 @@ Ao importar, o app abre na **One Page**. São 8 abas:
   dos modelos: cabeçalho (projeto, contrato, semana, data), farol **PFM** (Matriz PFM da
   Base e Matriz: aderência física × econômica → nota 1–5), avanço físico com farol,
   prazo, avanço econômico/CapEx, Curva S resumida, principais marcos (data base ×
-  tendência × real, farol de ±3 dias), resumo por disciplina, pontos de atenção, plano de
+  tendência × real, farol de ±3 dias), resumo por disciplina (**tabela manual editável**
+  da semana: disciplina/frente, % prev. e % real lançados, desvio e farol calculados pela
+  regra PS e a coluna **Ação** — é o resumo curado do relatório, distinto da análise por
+  disciplina calculada do cronograma, que fica na aba de desvios), pontos de atenção, plano de
   ação (contadores), recursos da semana, clima/pluviometria, fotos (até 2), SSMA,
-  programação da próxima semana (com farol de risco) e rodapé (elaborado por/revisão).
+  programação dos próximos 15 dias (com farol de risco) e rodapé (elaborado por/revisão).
   O botão **Imprimir One Page** gera o relatório semanal de 1 página (a impressão mostra
-  só a One Page).
+  só a One Page, com os valores — os campos de edição não imprimem).
 - **Painel** e **Cronograma:** os da Fase A, sem mudança de comportamento.
 - **Curva S:** previsto (baseline/P0) × **reprogramado** × realizado, com barras do
   período ao fundo e a tabela de dados (acumulados; o período é calculado). A série
@@ -81,20 +84,33 @@ Ao importar, o app abre na **One Page**. São 8 abas:
   efetivo próprio, **executa = MOD**, **apoia/supervisiona = MOI**. As funções vêm
   pré-semeadas com as 16 funções reais do quadro da Programação Semanal (classificadas
   pela regra) e os 10 equipamentos reais do modelo — tudo editável.
-- **Programação Quinzenal:** janela de 2 semanas (a da data de status + a próxima) com a
-  hierarquia completa **Resumo → Tarefas → Subtarefas** (expansível/recolhível), coluna
-  de **recursos** (do arquivo importado, quando há atribuições — MS Project
-  Resources/Assignments, P6 ResourceAssignment, XER TASKRSRC; sem atribuições, campo de
-  lançamento no app) e **barras programado × realizado** por tarefa (programado =
-  baseline; barra atual com o % real preenchido; linha da data de status). O resumo da
-  2ª semana aparece no bloco "Programação da próxima semana" da One Page.
+- **Programação Quinzenal:** horizonte de **15 dias corridos** (da segunda-feira da
+  semana da data de status) com a hierarquia completa **Resumo → Tarefas → Subtarefas**
+  (expansível/recolhível), coluna de **recursos** (do arquivo importado, quando há
+  atribuições — MS Project Resources/Assignments, P6 ResourceAssignment, XER TASKRSRC;
+  sem atribuições, campo de lançamento no app) e **barras programado × realizado** por
+  tarefa (programado = baseline; barra atual com o % real preenchido; linha da data de
+  status). Aceita também **atividades manuais** (nome, início, fim, recurso/responsável
+  e farol de risco), exibidas na grade com barra sálvia e a marca "manual". O bloco
+  "Programação dos próximos 15 dias" da One Page resume o horizonte (cronograma +
+  manuais).
 
 ### Lançamentos semanais (persistência e portabilidade)
 
 O que não vem do cronograma (pendências, ações, efetivo, clima, econômico, pontos de
 atenção, fatos, SSMA, fotos, causas, riscos, tendências de marco, recursos lançados,
-reprogramação) é lançado nas próprias abas e fica salvo **neste navegador**
-(`localStorage`, chave por projeto = nome + arquivo). Nada é enviado a servidor.
+reprogramação, atividades manuais da programação) é lançado nas próprias abas e fica
+salvo **neste navegador** (`localStorage`, chave por projeto = nome + arquivo). Nada é
+enviado a servidor.
+
+**Regra de fonte única:** o que já existe em etapa anterior aparece importado e
+travado nas telas seguintes — o **Contrato nº** vem da Etapa 1 (o painel de
+lançamentos só o exibe, sem edição; valores digitados ali em versões antigas do JSON
+são ignorados). E o mesmo dado nunca é digitado duas vezes: os **Recursos da semana**
+da One Page são os totais da grade de histogramas (editar o total no bloco grava a
+diferença na linha "Ajuste (One Page)" da própria grade); **Clima** e **SSMA** têm um
+só lançamento da semana, editável no bloco da One Page e no painel; as
+**terceirizadas** do bloco são a mesma tabela de subcontratadas da aba Histogramas.
 
 - **Exportar lançamentos** (barra superior): baixa um JSON com tudo.
 - **Importar lançamentos:** carrega o JSON no mesmo projeto (outro computador/navegador).

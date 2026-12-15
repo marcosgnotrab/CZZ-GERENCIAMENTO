@@ -35,6 +35,26 @@
  * ficam nos lançamentos (entries.projeto) e prevalecem no cabeçalho da
  * One Page: TÉRMINO DA OBRA pré-preenche a data contratual e DATA é o
  * valor inicial da data de status (ver loadFile/initApp).
+ *
+ * Correções da One Page (pedido do Marcos, 14/12/2026, sobre o print dele)
+ * + refino de FONTE ÚNICA (mesma data): o que já existe em etapa anterior
+ * vem importado e TRAVADO nas telas seguintes; só é editável o que não
+ * tem etapa anterior. E o mesmo dado nunca existe em dois campos:
+ *  - Contrato nº: fonte = Etapa 1 (entries.projeto). No painel de
+ *    lançamentos ele aparece importado e travado; o antigo campo
+ *    meta.contrato (versões anteriores do JSON) é ignorado;
+ *  - Recursos da semana: o bloco é alimentado pelos totais dos
+ *    histogramas (fonte única); editar o total no bloco grava na própria
+ *    grade dos histogramas, na linha "Ajuste (One Page)" — o total é
+ *    sempre a soma da grade, nos dois lugares. Terceirizadas: o bloco
+ *    edita a MESMA tabela de subcontratadas da aba Histogramas;
+ *  - Clima e SSMA: bloco da One Page e painel de lançamentos editam o
+ *    MESMO lançamento da semana (week.clima / week.ssma). O SSMA segue o
+ *    modelo: card de registro/KPI livre, sem campos numéricos definidos;
+ *  - Programação: horizonte de 15 dias (a quinzenal era 14) e atividades
+ *    MANUAIS (nome, início, fim, recurso, farol de risco dos modelos:
+ *    Baixo #00B050 / Moderado #FFFF00 / Alto #FF0000) lançáveis no app,
+ *    exibidas junto às do cronograma com a marca "manual".
  */
 'use strict';
 
@@ -1118,6 +1138,41 @@ function buildCurveData(model, metrics, reprog) {
  * O previsto reprogramado por disciplina usa o reescalonamento proporcional
  * do projeto (fator = reprogramado ÷ previsto do projeto na data de status),
  * pois a série reprogramada do modelo (DADOS) é do projeto, não por disciplina. */
+/* Resumo por disciplina MANUAL da One Page (resumo curado do relatório):
+ * linhas lançadas pelo usuário, por semana — Disciplina/Frente, % Prev. e
+ * % Real editáveis; Desvio (Real − Prev, em p.p.) e Farol (regra PS) são
+ * CALCULADOS, nunca digitados. É coisa distinta da análise calculada por
+ * disciplina a partir do cronograma (disciplineRows, aba Previsto ×
+ * Realizado e Desvio), que continua automática — fontes diferentes, sem
+ * duplicar. */
+function emptyResumoDiscRow() {
+  return { disciplina: '', prev: '', real: '', acao: '' };
+}
+function normalizeResumoDisc(list) {
+  if (!Array.isArray(list)) return [emptyResumoDiscRow()];
+  var rows = list.map(function (x) {
+    x = x || {};
+    return {
+      disciplina: x.disciplina || '',
+      prev: (x.prev === null || x.prev === undefined) ? '' : String(x.prev),
+      real: (x.real === null || x.real === undefined) ? '' : String(x.real),
+      acao: x.acao || ''
+    };
+  });
+  return rows.length ? rows : [emptyResumoDiscRow()];
+}
+function resumoDiscComputed(row) {
+  var p = (row.prev === '' || row.prev === null || row.prev === undefined)
+    ? null : numOr(row.prev);
+  var r = (row.real === '' || row.real === null || row.real === undefined)
+    ? null : numOr(row.real);
+  return {
+    prev: p, real: r,
+    deviationPP: (p !== null && r !== null) ? r - p : null,
+    farol: psStatus(p, r)
+  };
+}
+
 function disciplineRows(model, metrics, reprog) {
   var rp = generateReprogramPoints(model, metrics, reprog);
   var reprogStatus = rp.length ? reprogrammedAt(rp, metrics.statusDate) : null;
@@ -1221,7 +1276,8 @@ function saveProjetoDraft(p) {
  * Estrutura: { v, projeto{6 campos da Etapa 1}, meta, economico, rev,
  *   weeks{ 'AAAA-MM-DD': {...} },
  *   pendencias[], acoes[], desvios{uid}, riscos{uid}, marcosTendencia{uid},
- *   recursos{uid}, reprog{finishDate, points{}}, subcontratadas[], fotos[] }
+ *   recursos{uid}, reprog{finishDate, points{}}, subcontratadas[], fotos[],
+ *   progManual[]{nome, inicio, fim, recurso, risco} }
  */
 var ENTRIES_PREFIX = 'czz-gestao:lancamentos:v1:';
 /* Funções-semente dos histogramas: as 16 funções reais do quadro MÃO DE OBRA
@@ -1255,7 +1311,8 @@ function emptyWeek() {
       funcoes: FUNCOES_SEED[c.key].map(function (n) { return { nome: n, prev: '', real: '' }; })
     };
   });
-  return { pontos: [], fatos: '', ssma: '', clima: {}, efetivo: ef };
+  return { pontos: [], fatos: '', ssma: '', clima: {}, efetivo: ef,
+    resumoDisc: [emptyResumoDiscRow()] };
 }
 function emptyEntries() {
   return {
@@ -1266,8 +1323,18 @@ function emptyEntries() {
     rev: 0, weeks: {}, pendencias: [], acoes: [], desvios: {}, riscos: {},
     marcosTendencia: {}, recursos: {},
     reprog: { finishDate: '', points: {} },
-    subcontratadas: [], fotos: []
+    subcontratadas: [], fotos: [], progManual: []
   };
+}
+function normalizeProgManual(list) {
+  if (!Array.isArray(list)) return [];
+  return list.map(function (x) {
+    x = x || {};
+    return {
+      nome: x.nome || '', inicio: x.inicio || '', fim: x.fim || '',
+      recurso: x.recurso || '', risco: x.risco || ''
+    };
+  });
 }
 function normalizeEntries(e) {
   var base = emptyEntries();
@@ -1287,6 +1354,7 @@ function normalizeEntries(e) {
   base.reprog.points = (e.reprog && e.reprog.points) || {};
   base.subcontratadas = e.subcontratadas || [];
   base.fotos = e.fotos || [];
+  base.progManual = normalizeProgManual(e.progManual);
   return base;
 }
 function loadEntries(key) {
@@ -1312,6 +1380,9 @@ function getWeek(entries, wk) {
   });
   if (!w.clima) w.clima = {};
   if (!w.pontos) w.pontos = [];
+  /* Resumo manual por disciplina: JSONs antigos (sem o campo) abrem com
+   * 1 linha vazia, sem perda. */
+  w.resumoDisc = normalizeResumoDisc(w.resumoDisc);
   return w;
 }
 /* Totais do histograma: soma de todas as funções da classe na semana
@@ -1323,11 +1394,71 @@ function efetivoTotals(catData) {
   });
   return { prev: p, real: r };
 }
+/* FONTE ÚNICA dos Recursos da semana: o total exibido no bloco da One Page
+ * É a soma da grade de histogramas da semana — não existe cópia do bloco.
+ * Editar o total no bloco grava a diferença nesta linha da própria grade
+ * (visível e editável também na aba Histogramas), de modo que a soma da
+ * grade passe a ser o total digitado. */
+var EFETIVO_AJUSTE_NOME = 'Ajuste (One Page)';
+function setEfetivoTotal(week, catKey, field, valor) {
+  var cat = week.efetivo[catKey];
+  if (!cat || !cat.funcoes) return;
+  var outros = 0, ajuste = null;
+  cat.funcoes.forEach(function (f) {
+    if (f.nome === EFETIVO_AJUSTE_NOME) ajuste = f;
+    else outros += numOr(f[field]);
+  });
+  var delta = numOr(valor) - outros;
+  if (!ajuste) {
+    if (delta === 0) return;
+    ajuste = { nome: EFETIVO_AJUSTE_NOME, prev: '', real: '' };
+    cat.funcoes.push(ajuste);
+  }
+  ajuste[field] = delta === 0 ? '' : String(delta);
+  if (ajuste.prev === '' && ajuste.real === '') {
+    cat.funcoes.splice(cat.funcoes.indexOf(ajuste), 1);
+  }
+}
+/* Total de terceirizadas mobilizadas: soma da tabela de subcontratadas
+ * (a MESMA tabela editada na aba Histogramas e no bloco da One Page). */
+function tercTotal(entries) {
+  return (entries.subcontratadas || []).reduce(function (s, x) {
+    return s + numOr(x.efetivo);
+  }, 0);
+}
+/* Farol de risco da Programação Semanal (cores oficiais dos modelos):
+ * Baixo Risco #00B050 · Risco Moderado #FFFF00 · Alto Risco #FF0000. */
+var RISCO_FAROL = {
+  baixo: { label: 'Baixo risco', bg: '#00B050', fg: '#fff' },
+  moderado: { label: 'Risco moderado', bg: '#FFFF00', fg: '#333' },
+  alto: { label: 'Alto risco', bg: '#FF0000', fg: '#fff' }
+};
+function riscoChip(risco) {
+  var r = RISCO_FAROL[risco];
+  if (!r) return '<span class="muted">—</span>';
+  return '<span class="farol" style="background:' + r.bg + ';color:' + r.fg + '">' +
+    r.label + '</span>';
+}
+function riscoOptions(selected) {
+  return [['', '—'], ['baixo', 'Baixo risco'], ['moderado', 'Risco moderado'],
+    ['alto', 'Alto risco']].map(function (o) {
+    return '<option value="' + o[0] + '"' + (selected === o[0] ? ' selected' : '') +
+      '>' + o[1] + '</option>';
+  }).join('');
+}
+/* Atividade manual da programação × janela (datas ISO lançadas no app). */
+function manualOverlaps(item, win) {
+  var ini = isoToDate(item.inicio), fim = isoToDate(item.fim) || ini;
+  if (!ini) return false;
+  return toDay(fim) >= win.start && toDay(ini) <= win.end;
+}
 
-/* Janela da Programação Quinzenal: a semana da data de status + a próxima. */
+/* Janela da Programação: horizonte de 15 dias corridos a partir da
+ * segunda-feira da semana da data de status (a quinzenal era de 14 dias;
+ * o Marcos pediu 15 em 14/12/2026). mid = início da 2ª semana. */
 function fortnightWindow(statusDate) {
   var start = weekStartMonday(statusDate);
-  return { start: start, mid: addDays(start, 7), end: addDays(start, 13) };
+  return { start: start, mid: addDays(start, 7), end: addDays(start, 14) };
 }
 /* Período efetivo de uma atividade p/ exibição (resumo usa o roll-up). */
 function activitySpan(act, metrics) {
@@ -1815,7 +1946,6 @@ function renderOnePage(model, metrics, entries) {
   var week = getWeek(e, wk);
   var win = fortnightWindow(m.statusDate);
   var weekNo = weekNumberAt(m.inicioProjeto, m.statusDate);
-  var disc = disciplineRows(model, m, e.reprog);
   var econ = e.economico;
   var econAder = (econ.plan && econ.real !== null && econ.real !== undefined && econ.plan > 0)
     ? (econ.real / econ.plan) * 100 : null;
@@ -1830,7 +1960,9 @@ function renderOnePage(model, metrics, entries) {
   var h = '<div class="onepage">';
   // Bloco 1 — Cabeçalho (dados da Etapa 1 prevalecem sobre os do arquivo)
   var pj = normalizeProjeto(e.projeto);
-  var contratoTxt = pj.contratoNumero || e.meta.contrato;
+  /* FONTE ÚNICA: o contrato é o da Etapa 1. O antigo meta.contrato
+   * (digitado no painel em versões anteriores) é ignorado. */
+  var contratoTxt = pj.contratoNumero;
   h += '<section class="op-head"><div><h2>' + esc(pj.projeto || model.name) + '</h2>' +
     '<p class="muted">' +
     (contratoTxt ? 'Contrato ' + esc(contratoTxt) + ' · ' : '') +
@@ -1894,16 +2026,38 @@ function renderOnePage(model, metrics, entries) {
       '<th>Tendência</th><th>Real</th><th>Status</th></tr></thead><tbody>' + mileRows + '</tbody></table></div>'
     : '<p class="muted">Sem marcos no cronograma importado.</p>');
 
-  // Bloco 8 — Resumo por disciplina
-  var discRows = disc.rows.map(function (r) {
-    return '<tr' + (r.needsPlan ? ' class="row-late"' : '') + '><td>' + esc(r.name) + '</td>' +
-      '<td class="num">' + fmtPct(r.planned) + '</td><td class="num">' + fmtPct(r.real) + '</td>' +
-      '<td class="num">' + fmtPP(r.deviationPP) + '</td><td>' + farolChip(r.farol) + '</td>' +
-      '<td>' + (r.needsPlan ? '<span class="plan-tag">PLANO DE AÇÃO</span>' : '—') + '</td></tr>';
+  // Bloco 8 — Resumo por disciplina (MANUAL: resumo curado do relatório,
+  // lançado por semana; Desvio e Farol calculados. A análise calculada por
+  // disciplina a partir do cronograma — com o gatilho ≤ −2 p.p. → PLANO DE
+  // AÇÃO — fica na aba Previsto × Realizado e Desvio, sem duplicar fonte.)
+  var discManual = week.resumoDisc.map(function (r, i) {
+    var c = resumoDiscComputed(r);
+    return '<tr><td>' +
+      '<input type="text" class="mini-input wide no-print" data-disc-field="disciplina" data-idx="' +
+      i + '" value="' + esc(r.disciplina) + '" placeholder="Disciplina / frente">' +
+      '<span class="print-only">' + esc(r.disciplina || '—') + '</span></td>' +
+      '<td class="num"><input type="number" min="0" max="100" step="0.1" class="mini-input num no-print" ' +
+      'data-disc-field="prev" data-idx="' + i + '" value="' + esc(r.prev) + '">' +
+      '<span class="print-only">' + fmtPct(c.prev) + '</span></td>' +
+      '<td class="num"><input type="number" min="0" max="100" step="0.1" class="mini-input num no-print" ' +
+      'data-disc-field="real" data-idx="' + i + '" value="' + esc(r.real) + '">' +
+      '<span class="print-only">' + fmtPct(c.real) + '</span></td>' +
+      '<td class="num">' + fmtPP(c.deviationPP) + '</td>' +
+      '<td>' + farolChip(c.farol) + '</td>' +
+      '<td><input type="text" class="mini-input wide no-print" data-disc-field="acao" data-idx="' +
+      i + '" value="' + esc(r.acao) + '" placeholder="Ação a tomar para a disciplina">' +
+      '<span class="print-only">' + esc(r.acao || '—') + '</span></td>' +
+      '<td class="no-print"><button type="button" class="btn-mini" data-action="del-disc" data-idx="' +
+      i + '">remover</button></td></tr>';
   }).join('');
   h += '<h3>Resumo por disciplina</h3><div class="table-wrap"><table class="schedule op-table">' +
     '<thead><tr><th>Disciplina / Frente</th><th class="num">% Prev.</th><th class="num">% Real</th>' +
-    '<th class="num">Desvio</th><th>Farol</th><th></th></tr></thead><tbody>' + discRows + '</tbody></table></div>';
+    '<th class="num">Desvio</th><th>Farol</th><th>Ação</th><th class="no-print"></th></tr></thead>' +
+    '<tbody>' + discManual + '</tbody></table></div>' +
+    '<p class="no-print"><button type="button" class="btn-secondary" data-action="add-disc">' +
+    'Adicionar linha</button> <span class="muted">Resumo curado da semana (lançamento manual): ' +
+    'desvio e farol são calculados. A análise por disciplina calculada do cronograma está na aba ' +
+    'Previsto × Realizado e Desvio.</span></p>';
 
   // Blocos 9 + 10 — Pontos de atenção e Plano de ação (resumo)
   var lateActs = m.leaves.filter(function (a) {
@@ -1936,29 +2090,55 @@ function renderOnePage(model, metrics, entries) {
       : '<p class="muted">Nenhuma ação cadastrada — aba Pendências.</p>') +
     '</div></div>';
 
-  // Blocos 11 + 12 — Recursos e clima
+  // Blocos 11 + 12 — Recursos e clima (FONTE ÚNICA: os valores são os
+  // totais da grade de histogramas da semana e a tabela de subcontratadas;
+  // editar aqui grava na mesma fonte — ver setEfetivoTotal e data-field)
   var totMOD = efetivoTotals(week.efetivo.MOD), totMOI = efetivoTotals(week.efetivo.MOI),
     totEQ = efetivoTotals(week.efetivo.EQUIP);
-  var totTER = e.subcontratadas.reduce(function (s, x) { return s + numOr(x.efetivo); }, 0);
-  function resBar(label, t) {
+  function resBar(label, catKey, t) {
     var mx = Math.max(t.prev, t.real, 1);
     return '<div class="res-row"><span>' + label + '</span>' +
       '<div class="res-bars"><div class="res-bar prev" style="width:' + (t.prev / mx * 100).toFixed(0) + '%"></div>' +
       '<div class="res-bar real" style="width:' + (t.real / mx * 100).toFixed(0) + '%"></div></div>' +
-      '<small>' + t.prev + ' × ' + t.real + '</small></div>';
+      '<span class="res-edit no-print">' +
+      '<input type="number" min="0" class="mini-input num" data-res-total="' + catKey + '.prev" value="' +
+      t.prev + '" title="Previsto — total da grade de histogramas (editar grava na grade)">' +
+      ' × ' +
+      '<input type="number" min="0" class="mini-input num" data-res-total="' + catKey + '.real" value="' +
+      t.real + '" title="Realizado — total da grade de histogramas (editar grava na grade)">' +
+      '</span>' +
+      '<small class="print-only">' + t.prev + ' × ' + t.real + '</small></div>';
   }
+  var tercRows = e.subcontratadas.map(function (x, i) {
+    return '<div class="terc-row"><span>' + esc(x.empresa || 'Empresa') +
+      (x.atividade ? ' — ' + esc(x.atividade) : '') + '</span>' +
+      '<input type="number" min="0" class="mini-input num no-print" data-field="subcontratadas.efetivo" data-idx="' +
+      i + '" value="' + esc(x.efetivo || '') + '" title="Efetivo mobilizado (mesma tabela da aba Histogramas)">' +
+      '<small class="print-only">' + numOr(x.efetivo) + ' pessoas</small></div>';
+  }).join('');
   var climaDias = [];
   var totalChuva = 0, diasChuva = 0;
   for (var ci = 0; ci < 7; ci++) {
     var cday = addDays(win.start, ci);
-    var mm = numOr(week.clima[dateToISO(cday)]);
+    var cIso = dateToISO(cday);
+    var mm = numOr(week.clima[cIso]);
     totalChuva += mm; if (mm > 0) diasChuva++;
     climaDias.push('<td><small>' + ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'][ci] + ' ' +
-      fmtDate(cday).slice(0, 5) + '</small><br>' + (mm ? mm + ' mm' : '—') + '</td>');
+      fmtDate(cday).slice(0, 5) + '</small><br>' +
+      '<input type="number" min="0" step="0.1" class="mini-input num clima-input no-print" data-clima="' +
+      cIso + '" value="' + (week.clima[cIso] !== undefined ? esc(week.clima[cIso]) : '') +
+      '" title="Chuva do dia (mm) — mesmo lançamento do painel">' +
+      '<span class="print-only">' + (mm ? String(mm).replace('.', ',') + ' mm' : '—') + '</span></td>');
   }
   h += '<div class="op-cols"><div><h3>Recursos da semana (prev. × real)</h3>' +
-    resBar('MOD', totMOD) + resBar('MOI', totMOI) + resBar('Equipamentos', totEQ) +
-    '<p class="muted">Terceirizadas: ' + totTER + ' pessoas mobilizadas (aba Histogramas)</p></div>' +
+    resBar('MOD', 'MOD', totMOD) + resBar('MOI', 'MOI', totMOI) +
+    resBar('Equipamentos', 'EQUIP', totEQ) +
+    '<p class="muted">Fonte: totais da aba Histogramas — editar aqui ou lá é o ' +
+    'mesmo lançamento (a diferença entra na grade como "' + EFETIVO_AJUSTE_NOME + '").</p>' +
+    '<p class="terc-head">Terceirizadas: <strong>' + tercTotal(e) +
+    ' pessoas mobilizadas</strong></p>' +
+    (tercRows || '<p class="muted">Nenhuma subcontratada lançada (aba Histogramas).</p>') +
+    '</div>' +
     '<div><h3>Clima da semana</h3><table class="clima"><tr>' + climaDias.join('') + '</tr></table>' +
     '<p class="muted">Total ' + totalChuva.toFixed(1).replace('.', ',') + ' mm · ' +
     diasChuva + ' dia(s) com chuva</p></div></div>';
@@ -1972,29 +2152,55 @@ function renderOnePage(model, metrics, entries) {
     (e.fotos.length < 2
       ? '<button type="button" class="btn-secondary" data-action="foto-add">Adicionar foto</button>' : '') +
     '</div></div>' +
-    '<div><h3>SSMA</h3>' + (week.ssma
-      ? '<p>' + esc(week.ssma) + '</p>'
-      : '<p class="muted">Sem registro de SSMA nesta semana (campo opcional, em "Dados da semana").</p>') +
+    '<div><h3>SSMA</h3>' +
+    '<textarea rows="3" class="op-ssma no-print" data-week-bind="ssma" ' +
+    'placeholder="Registro/KPI de SSMA da semana (opcional) — mesmo lançamento do painel">' +
+    esc(week.ssma) + '</textarea>' +
+    (week.ssma
+      ? '<p class="print-only">' + esc(week.ssma) + '</p>'
+      : '<p class="muted print-only">Sem registro de SSMA nesta semana.</p>') +
     '</div></div>';
 
-  // Bloco 15 — Programação da próxima semana (semana 2 da quinzenal)
-  var nextActs = m.leaves.filter(function (a) {
-    return overlapsWindow(a, m, { start: win.mid, end: win.end });
-  }).slice(0, 8);
-  var riscoOpts = [['', '—'], ['baixo', 'Baixo risco'], ['moderado', 'Risco moderado'], ['alto', 'Alto risco']];
-  var nextRows = nextActs.map(function (a) {
-    var risco = e.riscos[a.uid] || '';
-    return '<tr><td>' + esc(a.name) + '</td><td>' + esc(a.groupName || '') + '</td>' +
-      '<td>' + fmtDate(a.start) + '</td><td><select class="mini-input" data-risco="' + esc(a.uid) + '">' +
-      riscoOpts.map(function (o) {
-        return '<option value="' + o[0] + '"' + (risco === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
-      }).join('') + '</select></td></tr>';
+  // Bloco 15 — Programação dos próximos 15 dias (cronograma + manuais)
+  var progItems = [];
+  m.leaves.forEach(function (a) {
+    if (!overlapsWindow(a, m, win)) return;
+    var sp = activitySpan(a, m);
+    progItems.push({
+      nome: a.name, origem: a.groupName || '', manual: false,
+      inicio: sp.start, fim: sp.finish, risco: e.riscos[a.uid] || '', uid: a.uid
+    });
+  });
+  e.progManual.forEach(function (x, i) {
+    if (!manualOverlaps(x, win)) return;
+    progItems.push({
+      nome: x.nome, origem: x.recurso || '', manual: true, idx: i,
+      inicio: isoToDate(x.inicio), fim: isoToDate(x.fim), risco: x.risco || ''
+    });
+  });
+  progItems.sort(function (p, q) {
+    var a = p.inicio ? p.inicio.getTime() : 0, b = q.inicio ? q.inicio.getTime() : 0;
+    return a - b;
+  });
+  var progRows = progItems.slice(0, 8).map(function (p) {
+    var riscoSel = p.manual
+      ? '<select class="mini-input no-print" data-manual-field="risco" data-idx="' + p.idx + '">' +
+        riscoOptions(p.risco) + '</select>'
+      : '<select class="mini-input no-print" data-risco="' + esc(p.uid) + '">' +
+        riscoOptions(p.risco) + '</select>';
+    return '<tr><td>' + esc(p.nome) +
+      (p.manual ? ' <span class="badge-manual">manual</span>' : '') + '</td>' +
+      '<td>' + esc(p.origem) + '</td>' +
+      '<td>' + fmtDate(p.inicio) + '</td><td>' + fmtDate(p.fim) + '</td>' +
+      '<td>' + riscoSel + '<span class="print-only">' + riscoChip(p.risco) + '</span></td></tr>';
   }).join('');
-  h += '<h3>Programação da próxima semana</h3>' + (nextRows
-    ? '<div class="table-wrap"><table class="schedule op-table"><thead><tr><th>Atividade</th><th>Frente</th>' +
-      '<th>Início</th><th>Farol de risco</th></tr></thead><tbody>' + nextRows + '</tbody></table></div>' +
-      '<p class="muted">Detalhe completo na aba Programação Quinzenal.</p>'
-    : '<p class="muted">Sem atividades previstas para a próxima semana.</p>');
+  h += '<h3>Programação dos próximos 15 dias</h3>' + (progRows
+    ? '<div class="table-wrap"><table class="schedule op-table"><thead><tr><th>Atividade</th>' +
+      '<th>Frente / Recurso</th><th>Início</th><th>Fim</th><th>Farol de risco</th></tr></thead>' +
+      '<tbody>' + progRows + '</tbody></table></div>' +
+      '<p class="muted">Detalhe completo e lançamento de atividades manuais ' +
+      'na aba Programação Quinzenal.</p>'
+    : '<p class="muted">Sem atividades previstas para os próximos 15 dias.</p>');
 
   // Lançamentos — dados da semana e do projeto (editor da One Page)
   var dayNames = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
@@ -2008,7 +2214,10 @@ function renderOnePage(model, metrics, entries) {
   }
   h += '<details class="op-editor"><summary>Dados da semana e do projeto (lançamentos)</summary>' +
     '<div class="form-grid">' +
-    '<label>Contrato nº<input type="text" data-bind="meta.contrato" value="' + esc(e.meta.contrato) + '"></label>' +
+    '<label>Contrato nº (Etapa 1 — travado)<input type="text" readonly class="input-locked" value="' +
+    esc(pj.contratoNumero) + '" title="Fonte única: Etapa 1 (Dados do projeto)">' +
+    (pj.contratoNumero ? '' : '<small class="muted">não preenchido — preencha na Etapa 1, ' +
+      'pelo botão "Dados do projeto"</small>') + '</label>' +
     '<label>Contratada<input type="text" data-bind="meta.contratada" value="' + esc(e.meta.contratada) + '"></label>' +
     '<label>Etapa atual<input type="text" data-bind="meta.etapa" value="' + esc(e.meta.etapa) + '"></label>' +
     '<label>Elaborado por<input type="text" data-bind="meta.responsavel" value="' + esc(e.meta.responsavel) + '"></label>' +
@@ -2278,7 +2487,7 @@ function renderHistogramaTab(model, metrics, entries) {
       cell('desmobReal', 'date', x.desmobReal) +
       '<td><button type="button" class="btn-mini" data-action="del-sub" data-idx="' + i + '">excluir</button></td></tr>';
   }).join('');
-  var totTER = e.subcontratadas.reduce(function (s, x) { return s + numOr(x.efetivo); }, 0);
+  var totTER = tercTotal(e);
   h += '<h3>Terceirizada (Sub-Contratada)</h3>' +
     '<p class="muted">No modelo, a terceirizada não tem histograma semanal: controla-se empresa, ' +
     'atividade, efetivo mobilizado e o ciclo mobilização → desmobilização (prev. × real). ' +
@@ -2316,12 +2525,12 @@ function renderQuinzenalTab(model, metrics, entries, view) {
     }
     return false;
   }
-  var totalMs = 14 * DAY_MS;
+  var totalMs = 15 * DAY_MS;
   function pctOf(d) { return clamp((toDay(d) - win.start) / totalMs * 100, 0, 100); }
   var dayHead = '';
-  for (var di = 0; di < 14; di++) {
+  for (var di = 0; di < 15; di++) {
     var dd = addDays(win.start, di);
-    dayHead += '<span class="q-day" style="left:' + (di / 14 * 100) + '%">' +
+    dayHead += '<span class="q-day" style="left:' + (di / 15 * 100) + '%">' +
       ['s', 't', 'q', 'q', 's', 's', 'd'][di % 7] + ' ' + dd.getUTCDate() + '</span>';
   }
   var statusPct = pctOf(m.statusDate);
@@ -2362,19 +2571,64 @@ function renderQuinzenalTab(model, metrics, entries, view) {
         '<td class="q-track-cell"><div class="q-track">' + bars +
         '<div class="q-status" style="left:' + statusPct.toFixed(2) + '%"></div></div></td></tr>';
     }).join('');
-  return '<h2>Programação Quinzenal</h2>' +
-    '<p class="muted">Semana atual (' + fmtDate(win.start) + ' a ' + fmtDate(win.mid ? addDays(win.mid, -1) : win.start) +
-    ') e próxima semana (' + fmtDate(win.mid) + ' a ' + fmtDate(win.end) + '). ' +
+  // Atividades MANUAIS da programação (lançadas no app, sem cronograma):
+  // entram na grade com barra própria e a marca "manual".
+  var manualRows = e.progManual.map(function (x) {
+    if (!manualOverlaps(x, win)) return '';
+    var ini = isoToDate(x.inicio), fim = isoToDate(x.fim) || ini;
+    var l = pctOf(ini), r = pctOf(fim);
+    var barHtml = '<div class="q-bar manual" style="left:' + l.toFixed(2) + '%;width:' +
+      Math.max(0.8, r - l).toFixed(2) + '%"></div>';
+    return '<tr class="row-manual"><td class="col-eap">—</td>' +
+      '<td class="col-name" style="padding-left:26px">' + esc(x.nome || '(sem nome)') +
+      ' <span class="badge-manual">manual</span></td>' +
+      '<td class="q-res">' + esc(x.recurso || '') + '</td>' +
+      '<td class="q-track-cell"><div class="q-track">' + barHtml +
+      '<div class="q-status" style="left:' + statusPct.toFixed(2) + '%"></div></div></td></tr>';
+  }).join('');
+  // Editor das atividades manuais (a mesma lista exibida na grade/One Page)
+  var manualEditRows = e.progManual.map(function (x, i) {
+    function cell(field, type, val, cls) {
+      return '<td><input type="' + type + '" class="mini-input ' + (cls || '') +
+        '" data-manual-field="' + field + '" data-idx="' + i + '" value="' +
+        esc(val || '') + '"></td>';
+    }
+    return '<tr>' + cell('nome', 'text', x.nome, 'wide') + cell('inicio', 'date', x.inicio) +
+      cell('fim', 'date', x.fim) + cell('recurso', 'text', x.recurso, 'wide') +
+      '<td><select class="mini-input" data-manual-field="risco" data-idx="' + i + '">' +
+      riscoOptions(x.risco) + '</select></td>' +
+      '<td><button type="button" class="btn-mini" data-action="del-manual" data-idx="' + i +
+      '">excluir</button></td></tr>';
+  }).join('');
+  return '<h2>Programação Quinzenal — horizonte de 15 dias</h2>' +
+    '<p class="muted">Horizonte de 15 dias (' + fmtDate(win.start) + ' a ' + fmtDate(win.end) +
+    '): semana atual (' + fmtDate(win.start) + ' a ' + fmtDate(addDays(win.mid, -1)) +
+    ') e os 8 dias seguintes. ' +
     'Barra clara = programado (baseline); barra verde = período atual com o % real preenchido; ' +
-    'linha tracejada = data de status.</p>' +
+    'barra sálvia = atividade manual; linha tracejada = data de status.</p>' +
     '<div class="table-wrap"><table class="schedule quinzenal"><thead><tr><th>EAP</th><th>Tarefa</th>' +
     '<th>Recursos</th><th class="q-track-cell"><div class="q-track q-head">' + dayHead +
     '<div class="q-status" style="left:' + statusPct.toFixed(2) + '%"></div></div></th></tr></thead>' +
-    '<tbody>' + (rows || '<tr><td colspan="4" class="muted center">Nenhuma tarefa na janela quinzenal.</td></tr>') +
+    '<tbody>' + ((rows + manualRows) ||
+      '<tr><td colspan="4" class="muted center">Nenhuma tarefa no horizonte de 15 dias.</td></tr>') +
     '</tbody></table></div>' +
     '<div class="legend"><span><i class="sw prog"></i>Programado (baseline)</span>' +
     '<span><i class="sw realized"></i>Período atual / % real</span>' +
-    '<span><i class="sw status-line"></i>Data de status</span></div>';
+    '<span><i class="sw manual"></i>Atividade manual</span>' +
+    '<span><i class="sw status-line"></i>Data de status</span></div>' +
+    '<h3>Atividades manuais da programação</h3>' +
+    '<p class="muted">Atividades que não estão no cronograma importado (frentes, ' +
+    'serviços pontuais, esperas): preencha nome, início, fim, recurso/responsável e o ' +
+    'farol de risco. Elas aparecem na grade acima e no bloco da One Page com a marca ' +
+    '"manual".</p>' +
+    '<div class="table-wrap"><table class="schedule"><thead><tr><th>Atividade</th>' +
+    '<th>Início</th><th>Fim</th><th>Recurso / Responsável</th><th>Farol de risco</th><th></th>' +
+    '</tr></thead><tbody>' +
+    (manualEditRows ||
+      '<tr><td colspan="6" class="muted center">Nenhuma atividade manual lançada.</td></tr>') +
+    '</tbody></table></div>' +
+    '<p><button type="button" class="btn-secondary" data-action="add-manual">' +
+    'Adicionar atividade manual</button></p>';
 }
 
 /* ============================ Interface (navegador) ============================ */
@@ -2606,6 +2860,26 @@ function initApp() {
     }
     var clima = t.getAttribute('data-clima');
     if (clima) { wk.clima[clima] = t.value; return saveAndRender(); }
+    var rt = t.getAttribute('data-res-total');
+    if (rt) {
+      // Recursos da semana: editar o total grava na grade de histogramas
+      // da semana (fonte única — linha de ajuste), nunca numa cópia do bloco
+      var rtp = rt.split('.');
+      setEfetivoTotal(wk, rtp[0], rtp[1], t.value);
+      return saveAndRender();
+    }
+    var mf = t.getAttribute('data-manual-field');
+    if (mf) {
+      var mi = state.entries.progManual[+t.getAttribute('data-idx')];
+      if (mi) mi[mf] = t.value;
+      return saveAndRender();
+    }
+    var df = t.getAttribute('data-disc-field');
+    if (df) {
+      var dr = wk.resumoDisc[+t.getAttribute('data-idx')];
+      if (dr) dr[df] = t.value;
+      return saveAndRender();
+    }
     var rp = t.getAttribute('data-reprog-point');
     if (rp) { state.entries.reprog.points[rp] = t.value; return saveAndRender(); }
     var dc = t.getAttribute('data-desvio-causa');
@@ -2648,6 +2922,19 @@ function initApp() {
       wk.efetivo[t.getAttribute('data-cat')].funcoes.push({ nome: '', prev: '', real: '' });
     } else if (action === 'del-func') {
       wk.efetivo[t.getAttribute('data-cat')].funcoes.splice(idx, 1);
+    } else if (action === 'add-manual') {
+      var iniM = weekStartMonday(state.statusDate);
+      state.entries.progManual.push({
+        nome: '', inicio: dateToISO(iniM), fim: dateToISO(addDays(iniM, 6)),
+        recurso: '', risco: ''
+      });
+    } else if (action === 'del-manual') {
+      state.entries.progManual.splice(idx, 1);
+    } else if (action === 'add-disc') {
+      wk.resumoDisc.push(emptyResumoDiscRow());
+    } else if (action === 'del-disc') {
+      wk.resumoDisc.splice(idx, 1);
+      if (!wk.resumoDisc.length) wk.resumoDisc.push(emptyResumoDiscRow());
     } else if (action === 'plan-from-disc') {
       state.entries.acoes.push({
         acao: 'Plano de ação — ' + (t.getAttribute('data-name') || ''),
@@ -2907,6 +3194,9 @@ if (typeof module !== 'undefined' && module.exports) {
     reprogrammedAt: reprogrammedAt,
     buildCurveData: buildCurveData,
     disciplineRows: disciplineRows,
+    emptyResumoDiscRow: emptyResumoDiscRow,
+    normalizeResumoDisc: normalizeResumoDisc,
+    resumoDiscComputed: resumoDiscComputed,
     emptyEntries: emptyEntries,
     normalizeEntries: normalizeEntries,
     /* Etapa 1 — Dados do projeto */
@@ -2917,6 +3207,12 @@ if (typeof module !== 'undefined' && module.exports) {
     renderProjectForm: renderProjectForm,
     getWeek: getWeek,
     efetivoTotals: efetivoTotals,
+    setEfetivoTotal: setEfetivoTotal,
+    EFETIVO_AJUSTE_NOME: EFETIVO_AJUSTE_NOME,
+    tercTotal: tercTotal,
+    riscoChip: riscoChip,
+    riscoOptions: riscoOptions,
+    manualOverlaps: manualOverlaps,
     weekNumberAt: weekNumberAt,
     weekStartMonday: weekStartMonday,
     fortnightWindow: fortnightWindow,
