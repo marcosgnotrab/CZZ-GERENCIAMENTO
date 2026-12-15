@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<APIBusinessObjects xmlns="http://xmlns.oracle.com/Primavera/P6Professional/V23.12/API">
+  <Project>
+    <ObjectId>100</ObjectId>
+    <Id>OBRA-P6</Id>
+    <Name>Obra P6 Exemplo</Name>
+    <DataDate>2027-01-22T17:00:00</DataDate>
+  </Project>
+  <WBS>
+    <ObjectId>200</ObjectId>
+    <Code>OBRA-P6</Code>
+    <Name>Obra P6 Exemplo</Name>
+    <ProjectObjectId>100</ProjectObjectId>
+  </WBS>
+  <WBS>
+    <ObjectId>201</ObjectId>
+    <ParentObjectId>200</ParentObjectId>
+    <Code>1</Code>
+    <Name>Fundacao</Name>
+    <ProjectObjectId>100</ProjectObjectId>
+  </WBS>
+  <Activity>
+    <ObjectId>301</ObjectId>
+    <Id>A1000</Id>
+    <Name>Escavacao</Name>
+    <WBSObjectId>201</WBSObjectId>
+    <Type>Task Dependent</Type>
+    <Status>Completed</Status>
+    <PlannedStartDate>2027-01-04T08:00:00</PlannedStartDate>
+    <PlannedFinishDate>2027-01-15T17:00:00</PlannedFinishDate>
+    <StartDate>2027-01-04T08:00:00</StartDate>
+    <FinishDate>2027-01-15T17:00:00</FinishDate>
+    <ActualStartDate>2027-01-04T08:00:00</ActualStartDate>
+    <ActualFinishDate>2027-01-15T17:00:00</ActualFinishDate>
+    <PlannedDuration>80</PlannedDuration>
+    <PercentComplete>100</PercentComplete>
+  </Activity>
+  <Activity>
+    <ObjectId>302</ObjectId>
+    <Id>A1010</Id>
+    <Name>Blocos e baldrames</Name>
+    <WBSObjectId>201</WBSObjectId>
+    <Type>Task Dependent</Type>
+    <Status>In Progress</Status>
+    <PlannedStartDate>2027-01-18T08:00:00</PlannedStartDate>
+    <PlannedFinishDate>2027-01-29T17:00:00</PlannedFinishDate>
+    <StartDate>2027-01-18T08:00:00</StartDate>
+    <FinishDate>2027-01-29T17:00:00</FinishDate>
+    <ActualStartDate>2027-01-18T08:00:00</ActualStartDate>
+    <PlannedDuration>80</PlannedDuration>
+    <PercentComplete>0</PercentComplete>
+  </Activity>
+  <Activity>
+    <ObjectId>303</ObjectId>
+    <Id>A1020</Id>
+    <Name>Entrega</Name>
+    <WBSObjectId>201</WBSObjectId>
+    <Type>Finish Milestone</Type>
+    <Status>Not Started</Status>
+    <PlannedStartDate>2027-03-26T17:00:00</PlannedStartDate>
+    <PlannedFinishDate>2027-03-26T17:00:00</PlannedFinishDate>
+    <StartDate>2027-03-26T17:00:00</StartDate>
+    <FinishDate>2027-03-26T17:00:00</FinishDate>
+    <PlannedDuration>0</PlannedDuration>
+    <PercentComplete>0</PercentComplete>
+  </Activity>
+  <Relationship>
+    <ObjectId>401</ObjectId>
+    <PredecessorActivityObjectId>301</PredecessorActivityObjectId>
+    <SuccessorActivityObjectId>302</SuccessorActivityObjectId>
+    <Type>Finish to Start</Type>
+  </Relationship>
+</APIBusinessObjects>

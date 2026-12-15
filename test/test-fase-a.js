@@ -28,9 +28,9 @@ function check(label, actual, expected, tol) {
 function approx(v, dec) { return v === null ? null : Number(v.toFixed(dec)); }
 
 const original = fs.readFileSync(
-  path.join(__dirname, '..', '..', 'obra-exemplo-msproject.xml'), 'utf8');
+  path.join(__dirname, 'fixtures', 'obra-exemplo-msproject.xml'), 'utf8');
 const validacao = fs.readFileSync(
-  '/home/hatch/workspace/proactivity/app-czz-fase-a-20261214/obra-exemplo-validacao-fase-a.xml', 'utf8');
+  path.join(__dirname, 'fixtures', 'obra-exemplo-validacao-fase-a.xml'), 'utf8');
 
 console.log('=== Arquivo original (sem baseline) ===');
 {
@@ -179,7 +179,7 @@ console.log('=== Interface (stub de DOM): importação preenche; edição manual
   require(appPath); // com document definido, initApp() roda na carga do módulo
 
   const buf = fs.readFileSync(
-    '/home/hatch/workspace/proactivity/app-czz-fase-a-20261214/obra-exemplo-validacao-fase-a.xml');
+    path.join(__dirname, 'fixtures', 'obra-exemplo-validacao-fase-a.xml'));
   const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
   const fileInput = elements['file-input'];
   fileInput.files = [{ name: 'obra-exemplo-validacao-fase-a.xml', _buffer: ab }];

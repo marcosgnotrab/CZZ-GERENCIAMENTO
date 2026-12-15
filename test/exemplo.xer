@@ -1,0 +1,21 @@
+ERMHDR	23.12	2027-01-22	Project	admin	Primavera P6	BRL
+%T	PROJECT
+%F	proj_id	proj_short_name	last_recalc_date	base_proj_id
+%R	1	OBRA-XER	2027-01-22 17:00	2
+%R	2	OBRA-XER-BL	2027-01-04 08:00	
+%T	PROJWBS
+%F	wbs_id	proj_id	parent_wbs_id	wbs_short_name	wbs_name	proj_node_flag
+%R	10	1		OBRA-XER	Obra XER Exemplo	Y
+%R	11	1	10	1	Fundacao	N
+%T	TASK
+%F	task_id	proj_id	wbs_id	task_code	task_name	task_type	status_code	target_start_date	target_end_date	act_start_date	act_end_date	complete_pct	phys_complete_pct	target_drtn_hr_cnt
+%R	101	1	11	A1000	Escavacao	TT_Task	TK_Complete	2027-01-04 08:00	2027-01-15 17:00	2027-01-04 08:00	2027-01-15 17:00	100	100	80
+%R	102	1	11	A1010	Blocos e baldrames	TT_Task	TK_Active	2027-01-18 08:00	2027-01-29 17:00	2027-01-18 08:00		0	0	80
+%R	103	1	11	A1020	Entrega	TT_FinMile	TK_NotStart	2027-03-26 17:00	2027-03-26 17:00			0	0	0
+%R	201	2	11	A1000	Escavacao	TT_Task	TK_NotStart	2027-01-04 08:00	2027-01-15 17:00			0	0	80
+%R	202	2	11	A1010	Blocos e baldrames	TT_Task	TK_NotStart	2027-01-18 08:00	2027-01-29 17:00			0	0	80
+%R	203	2	11	A1020	Entrega	TT_FinMile	TK_NotStart	2027-03-26 17:00	2027-03-26 17:00			0	0	0
+%T	TASKPRED
+%F	task_pred_id	task_id	pred_task_id	pred_type
+%R	1	102	101	PR_FS
+%E

@@ -27,7 +27,7 @@ function check(label, actual, expected) {
 }
 
 const validacao = fs.readFileSync(
-  '/home/hatch/workspace/proactivity/app-czz-fase-a-20261214/obra-exemplo-validacao-fase-a.xml', 'utf8');
+  path.join(__dirname, 'fixtures', 'obra-exemplo-validacao-fase-a.xml'), 'utf8');
 
 console.log('=== (a) Formulário da Etapa 1: exatamente os 6 campos, sem Semana/Intervalo ===');
 {
@@ -99,7 +99,7 @@ function boot(storage) {
 }
 function importarValidacao(elements) {
   const buf = fs.readFileSync(
-    '/home/hatch/workspace/proactivity/app-czz-fase-a-20261214/obra-exemplo-validacao-fase-a.xml');
+    path.join(__dirname, 'fixtures', 'obra-exemplo-validacao-fase-a.xml'));
   const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
   const fi = elements['file-input'];
   fi.files = [{ name: 'obra-exemplo-validacao-fase-a.xml', _buffer: ab }];

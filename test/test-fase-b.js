@@ -29,7 +29,7 @@ function approx(v, dec) { return v === null ? null : Number(v.toFixed(dec)); }
 function D(s) { return app.isoToDate(s); }
 
 const validacao = fs.readFileSync(
-  '/home/hatch/workspace/proactivity/app-czz-fase-a-20261214/obra-exemplo-validacao-fase-a.xml', 'utf8');
+  path.join(__dirname, 'fixtures', 'obra-exemplo-validacao-fase-a.xml'), 'utf8');
 
 console.log('=== Status PS (fórmula das grades PS_Corrente/PS_Justificada) ===');
 {
