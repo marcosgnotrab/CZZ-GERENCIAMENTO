@@ -12,13 +12,17 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Configurar Node.js (LTS)
+      - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: lts/*
+          node-version: 22
       - name: Rodar suíte Fase A
         run: node test/test-fase-a.js
       - name: Rodar suíte Fase B
         run: node test/test-fase-b.js
       - name: Rodar suíte Etapa 1
         run: node test/test-etapa1.js
+      - name: Rodar suíte Correções da One Page
+        run: node test/test-correcoes-onepage.js
+      - name: Rodar suíte Diário de Obras (RDO)
+        run: node test/test-diario.js
