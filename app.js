@@ -1290,13 +1290,34 @@ function projetoHasValues(p) {
 /* Formulário da Etapa 1: rótulos à esquerda e campos à direita, no
  * espírito da aba Entrada do modelo, mas na paleta oficial Concretizze
  * (style.css). Datas como 'AAAA-MM-DD' (valor de input type=date). */
-function renderProjectForm(projeto, editing) {
+function renderProjectForm(projeto, editing, configuredGoals) {
   var p = normalizeProjeto(projeto);
   var rows = PROJETO_FIELDS.map(function (f) {
     return '<div class="pj-row"><label for="pj-' + f.key + '">' + f.label + '</label>' +
       '<input type="' + f.type + '" id="pj-' + f.key + '" data-projeto="' + f.key +
       '" value="' + esc(p[f.key]) + '"></div>';
   }).join('');
+  var okrRows = '';
+  if (editing) {
+    var goals = normalizeOkrGoals(configuredGoals);
+    okrRows = '<h3>Resultados-chave (OKR) da obra</h3>' +
+      '<p class="muted">Configure até 4 metas. O progresso é calculado automaticamente pelas métricas da One Page. ' +
+      'Para desvio físico, o alvo é o limite tolerado em pontos percentuais.</p>' +
+      goals.concat(Array(Math.max(0, 4 - goals.length)).fill(null)).map(function (goal, i) {
+        return '<div class="pj-row"><label for="pj-okr-metric-' + i + '">Resultado-chave ' + (i + 1) + '</label>' +
+          '<div class="pj-okr-fields"><select id="pj-okr-metric-' + i + '" data-okr-metric>' +
+          '<option value="">Sem meta</option>' +
+          OKR_METRICS.map(function (metric) {
+            return '<option value="' + metric.key + '"' +
+              (goal && goal.metric === metric.key ? ' selected' : '') + '>' +
+              esc(metric.label) + '</option>';
+          }).join('') + '</select>' +
+          '<label class="sr-only" for="pj-okr-target-' + i + '">Alvo numérico da meta ' + (i + 1) + '</label>' +
+          '<input type="number" min="0.01" step="any" id="pj-okr-target-' + i +
+          '" data-okr-target placeholder="Alvo" value="' + (goal ? esc(goal.target) : '') + '">' +
+          '</div></div>';
+      }).join('');
+  }
   return '<div class="pj-form">' +
     '<p class="step-tag">Etapa 1 de 2 · Dados do projeto</p>' +
     '<h2>Dados do projeto</h2>' +
@@ -1305,7 +1326,7 @@ function renderProjectForm(projeto, editing) {
         'cabeçalho da One Page e do relatório impresso.'
       : 'Preencha os dados do projeto. Na etapa seguinte, você importa o ' +
         'cronograma (XML ou XER).') + '</p>' +
-    rows +
+    rows + okrRows +
     '<div class="pj-actions"><span></span>' +
     '<button type="button" id="btn-continue" class="btn-primary">' +
     (editing ? 'Salvar e voltar' : 'Continuar') + '</button></div>' +
@@ -1333,13 +1354,99 @@ function saveProjetoDraft(p) {
 /* ==================== Lançamentos semanais (Fase B) ====================
  * O que não vem do cronograma importado é lançado no app e fica salvo no
  * navegador (localStorage), por projeto. Exportação/importação em JSON.
- * Estrutura: { v, projeto{6 campos da Etapa 1}, meta, economico, rev,
+ * Estrutura: { v, projeto{6 campos da Etapa 1}, okrs[], meta, economico, rev,
  *   weeks{ 'AAAA-MM-DD': {...} },
  *   pendencias[], acoes[], desvios{uid}, riscos{uid}, marcosTendencia{uid},
  *   recursos{uid}, reprog{finishDate, points{}}, subcontratadas[], fotos[],
  *   progManual[]{nome, inicio, fim, recurso, risco} }
  */
 var ENTRIES_PREFIX = 'czz-gestao:lancamentos:v1:';
+/* OKRs suportam apenas métricas já calculadas pela aplicação. */
+var OKR_METRICS = [
+  { key: 'monthly-physical', label: 'Avanço físico realizado × previsto do mês' },
+  { key: 'weekly-rdo', label: '% de dias com RDO lançado na semana' },
+  { key: 'physical-deviation', label: 'Desvio físico atual dentro do tolerado' }
+];
+function normalizeOkrGoals(goals) {
+  if (!Array.isArray(goals)) return [];
+  var validKeys = OKR_METRICS.map(function (metric) { return metric.key; });
+  return goals.map(function (goal) {
+    goal = goal || {};
+    var target = Number(goal.target);
+    if (validKeys.indexOf(goal.metric) < 0 || !Number.isFinite(target) || target <= 0) return null;
+    return { metric: goal.metric, target: target };
+  }).filter(Boolean).slice(0, 4);
+}
+/* Regra única do farol OKR: verde ≥ 90% do alvo; amarelo ≥ 70% e < 90%;
+ * vermelho < 70%. O progresso é relativo ao alvo, não um campo digitável. */
+function okrFarol(progressPct) {
+  if (progressPct === null || progressPct === undefined || !Number.isFinite(progressPct)) return null;
+  if (progressPct >= 90) return { key: 'green', label: 'Verde' };
+  if (progressPct >= 70) return { key: 'yellow', label: 'Amarelo' };
+  return { key: 'red', label: 'Vermelho' };
+}
+function okrMetricValue(goal, model, metrics, entries) {
+  if (goal.metric === 'monthly-physical') {
+    var date = metrics.statusDate;
+    var monthStart = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
+    var baselineLeaves = metrics.leaves.filter(function (activity) {
+      return activity.baselineStart && activity.baselineFinish;
+    });
+    var plannedStart = weightedPct(baselineLeaves, function (activity) {
+      return plannedFractionAt(activity, monthStart) * 100;
+    });
+    var plannedEnd = weightedPct(baselineLeaves, function (activity) {
+      return plannedFractionAt(activity, date) * 100;
+    });
+    var realizedStart = weightedPct(baselineLeaves, function (activity) {
+      return activity.percent * realizedFractionAt(activity, monthStart, date);
+    });
+    var realizedEnd = weightedPct(baselineLeaves, function (activity) {
+      return activity.percent * realizedFractionAt(activity, date, date);
+    });
+    var plannedDelta = plannedEnd - plannedStart;
+    return plannedDelta > 0 ? ((realizedEnd - realizedStart) / plannedDelta) * 100 : null;
+  }
+  if (goal.metric === 'weekly-rdo') {
+    var completeness = diarioCompletude(entries, metrics.statusDate);
+    return completeness.total > 0 ? (completeness.lancados / completeness.total) * 100 : null;
+  }
+  if (goal.metric === 'physical-deviation') return metrics.deviationPP;
+  return null;
+}
+function okrProgress(goal, value) {
+  if (value === null || value === undefined || !Number.isFinite(value)) return null;
+  if (goal.metric === 'physical-deviation') {
+    return value === 0 ? 100 : Math.min(100, (goal.target / Math.abs(value)) * 100);
+  }
+  return Math.max(0, (value / goal.target) * 100);
+}
+function renderOkrStrip(model, metrics, entries) {
+  var goals = normalizeOkrGoals(entries.okrs);
+  if (!goals.length) return '';
+  var cards = goals.map(function (goal) {
+    var metric = OKR_METRICS.find(function (item) { return item.key === goal.metric; });
+    var value = okrMetricValue(goal, model, metrics, entries);
+    var progress = okrProgress(goal, value);
+    var light = okrFarol(progress);
+    var valueText = value === null || value === undefined
+      ? '—' : goal.metric === 'physical-deviation' ? fmtPP(value) : fmtPct(value);
+    var targetText = goal.metric === 'physical-deviation' ? fmtPP(goal.target) : fmtPct(goal.target);
+    return '<article class="okr-card" data-okr="' + goal.metric + '">' +
+      '<h3>' + esc(metric.label) + '</h3>' +
+      '<p class="okr-value">' + valueText + ' <small>alvo ' + targetText + '</small></p>' +
+      '<div class="okr-progress-row"><span data-okr-progress="' +
+      (progress === null ? '' : progress.toFixed(1)) + '">Progresso: ' +
+      (progress === null ? '—' : progress.toFixed(1).replace('.', ',') + '%') + '</span>' +
+      (light ? '<span class="okr-light okr-' + light.key + '">' + light.label + '</span>' :
+        '<span class="okr-light okr-none">Sem dados</span>') + '</div>' +
+      (progress === null ? '' : '<div class="okr-progress-track"><span style="width:' +
+        Math.min(100, progress).toFixed(1) + '%"></span></div>') +
+      '</article>';
+  }).join('');
+  return '<section class="okr-strip" aria-label="Metas da obra">' +
+    '<h2>Metas da obra · OKR</h2><div class="okr-grid">' + cards + '</div></section>';
+}
 /* Funções-semente dos histogramas: as 16 funções reais do quadro MÃO DE OBRA
  * da Programação Semanal, classificadas pela regra do estudo de classificação
  * (MOD = executa; MOI = apoia/supervisiona) + os 10 equipamentos reais da
@@ -1384,8 +1491,107 @@ function emptyEntries() {
     marcosTendencia: {}, recursos: {},
     reprog: { finishDate: '', points: {} },
     subcontratadas: [], fotos: [], progManual: [],
-    dias: {}
+    dias: {}, okrs: [], baselines: [], baselineVigenteId: ''
   };
+}
+function normalizeBaselines(baselines) {
+  if (!Array.isArray(baselines)) return [];
+  return baselines.filter(function (baseline) {
+    return baseline && typeof baseline === 'object';
+  }).map(function (baseline) {
+    return {
+      id: String(baseline.id || ''),
+      nome: String(baseline.nome || ''),
+      criadaEm: String(baseline.criadaEm || ''),
+      motivo: String(baseline.motivo || ''),
+      aprovadaPor: String(baseline.aprovadaPor || ''),
+      atividades: Array.isArray(baseline.atividades)
+        ? baseline.atividades.map(function (activity) {
+            return {
+              uid: String(activity && activity.uid || ''),
+              codigo: String(activity && activity.codigo || ''),
+              nome: String(activity && activity.nome || ''),
+              inicio: activity && activity.inicio ? String(activity.inicio) : null,
+              termino: activity && activity.termino ? String(activity.termino) : null
+            };
+          }) : []
+    };
+  });
+}
+function snapshotActivities(model, plannedDates) {
+  return model.activities.map(function (activity) {
+    var dates = plannedDates
+      ? { inicio: activity.start, termino: activity.finish }
+      : { inicio: activity.baselineStart, termino: activity.baselineFinish };
+    return {
+      uid: String(activity.uid),
+      codigo: String(activity.code || ''),
+      nome: String(activity.name || ''),
+      inicio: dates.inicio ? dateToISO(dates.inicio) : null,
+      termino: dates.termino ? dateToISO(dates.termino) : null
+    };
+  });
+}
+function applyCurrentBaseline(entries, model) {
+  var active = entries.baselines.find(function (baseline) {
+    return baseline.id === entries.baselineVigenteId;
+  });
+  if (!active) return;
+  var byUid = Object.create(null);
+  active.atividades.forEach(function (activity) {
+    byUid[activity.uid] = activity;
+  });
+  model.activities.forEach(function (activity) {
+    if (!Object.prototype.hasOwnProperty.call(byUid, String(activity.uid))) return;
+    var dates = byUid[String(activity.uid)];
+    activity.baselineStart = isoToDate(dates.inicio);
+    activity.baselineFinish = isoToDate(dates.termino);
+  });
+}
+function ensureBaselines(entries, model, createdAt) {
+  entries.baselines = normalizeBaselines(entries.baselines);
+  if (!entries.baselines.length) {
+    entries.baselines.push({
+      id: 'LB0',
+      nome: 'Baseline inicial',
+      criadaEm: createdAt || dateToISO(new Date()),
+      motivo: 'Baseline atual importada',
+      aprovadaPor: 'Importação inicial',
+      atividades: snapshotActivities(model, false)
+    });
+    entries.baselineVigenteId = 'LB0';
+  } else if (!entries.baselines.some(function (baseline) {
+    return baseline.id === entries.baselineVigenteId;
+  })) {
+    entries.baselineVigenteId = entries.baselines[entries.baselines.length - 1].id;
+  }
+  applyCurrentBaseline(entries, model);
+  return entries;
+}
+function createBaseline(entries, model, motivo, aprovadaPor, createdAt) {
+  motivo = String(motivo || '').trim();
+  aprovadaPor = String(aprovadaPor || '').trim();
+  if (!motivo || !aprovadaPor) {
+    throw new Error('Informe o motivo e quem aprovou a nova baseline.');
+  }
+  ensureBaselines(entries, model, createdAt);
+  var nextNumber = entries.baselines.reduce(function (max, baseline) {
+    var match = /^LB(\d+)$/.exec(baseline.id);
+    return match ? Math.max(max, Number(match[1])) : max;
+  }, -1) + 1;
+  var id = 'LB' + nextNumber;
+  var baseline = {
+    id: id,
+    nome: 'Baseline ' + id,
+    criadaEm: createdAt || dateToISO(new Date()),
+    motivo: motivo,
+    aprovadaPor: aprovadaPor,
+    atividades: snapshotActivities(model, true)
+  };
+  entries.baselines.push(baseline);
+  entries.baselineVigenteId = id;
+  applyCurrentBaseline(entries, model);
+  return baseline;
 }
 function normalizeProgManual(list) {
   if (!Array.isArray(list)) return [];
@@ -1416,10 +1622,13 @@ function normalizeEntries(e) {
   base.subcontratadas = e.subcontratadas || [];
   base.fotos = e.fotos || [];
   base.progManual = normalizeProgManual(e.progManual);
+  base.okrs = normalizeOkrGoals(e.okrs);
   /* Diário de Obras: JSON sem o bloco `dias` vira {} (sem perda) — e o
    * clima de cada semana é normalizado para o objeto estendido
    * {mm, condicao, praticavel} (valores legados simples viram mm). */
   base.dias = normalizeDias(e.dias);
+  base.baselines = normalizeBaselines(e.baselines);
+  base.baselineVigenteId = String(e.baselineVigenteId || '');
   Object.keys(base.weeks).forEach(function (k) {
     if (base.weeks[k] && base.weeks[k].clima) {
       base.weeks[k].clima = normalizeClimaMap(base.weeks[k].clima);
@@ -2053,6 +2262,30 @@ function renderScheduleTable(model, metrics, view) {
     '</tr></thead><tbody>' + rows + '</tbody></table></div>';
 }
 
+function renderBaselineManager(entries) {
+  var activeId = entries.baselineVigenteId;
+  var history = entries.baselines.map(function (baseline) {
+    var dates = baseline.atividades.map(function (activity) {
+      return '<li>' + esc((activity.codigo ? activity.codigo + ' · ' : '') +
+        (activity.nome || activity.uid)) + ': ' + fmtDate(isoToDate(activity.inicio)) +
+        ' a ' + fmtDate(isoToDate(activity.termino)) + '</li>';
+    }).join('');
+    return '<li><strong>' + esc(baseline.id) + ' · ' + esc(baseline.nome) +
+      (baseline.id === activeId ? ' <span class="baseline-current">(vigente)</span>' : '') +
+      '</strong><span>Criada em ' + fmtDate(isoToDate(baseline.criadaEm)) +
+      ' · Motivo: ' + esc(baseline.motivo) +
+      ' · Aprovada por: ' + esc(baseline.aprovadaPor) + '</span>' +
+      '<details><summary>Ver datas congeladas (' + baseline.atividades.length +
+      ' atividades)</summary><ol>' + (dates || '<li>Sem datas de atividades registradas.</li>') +
+      '</ol></details></li>';
+  }).join('');
+  return '<section class="baseline-manager" aria-label="Histórico de baselines">' +
+    '<div><h3>Baseline vigente: ' + esc(activeId || '—') + '</h3>' +
+    '<p class="muted">As baselines anteriores ficam preservadas e somente para leitura.</p></div>' +
+    '<button type="button" class="btn-primary" data-action="new-baseline">Nova baseline</button>' +
+    '<ol>' + history + '</ol></section>';
+}
+
 function renderActivityDetail(model, metrics, uid) {
   var byUid = {};
   model.activities.forEach(function (a) { byUid[a.uid] = a; });
@@ -2190,7 +2423,9 @@ function renderCurveFull(model, metrics, reprog, opts) {
   s += '</svg>';
   s += '<div class="legend">' +
     ((metrics.hasBaseline || metrics.partialBaseline)
-      ? '<span><i class="sw planned"></i>Previsto acumulado (baseline)</span>' : '') +
+      ? '<span><i class="sw planned"></i>' +
+        (opts.baselineId ? 'Previsto (' + esc(opts.baselineId) + ')' : 'Previsto acumulado (baseline)') +
+        '</span>' : '') +
     '<span><i class="sw reprog"></i>Reprogramado acumulado</span>' +
     '<span><i class="sw realized"></i>Realizado acumulado</span>' +
     (metrics.tendenciaDate ? '<span><i class="sw trend"></i>Tendência</span>' : '') +
@@ -2278,6 +2513,8 @@ function renderOnePage(model, metrics, entries) {
       : '<div class="op-pfm"><span class="pfm-note pfm-none">—</span>' +
         '<small>PFM (lance o avanço econômico)</small></div>') +
     '</section>';
+
+  h += renderOkrStrip(model, m, e);
 
   // Blocos 3, 5, 6 — cards físicos/prazo/econômico (+ farol físico no bloco 3)
   h += '<div class="cards">' +
@@ -2609,15 +2846,17 @@ function renderOnePage(model, metrics, entries) {
 /* ==================== Aba Curva S ==================== */
 function renderCurveTab(model, metrics, entries) {
   var m = metrics, e = entries;
+  var baselineId = e.baselineVigenteId || '';
   var data = buildCurveData(model, m, e.reprog);
   var disc = disciplineRows(model, m, e.reprog);
   var desvioReprog = (disc.reprogStatus !== null && m.realPct !== null)
     ? m.realPct - disc.reprogStatus : null;
-  var h = '<h2>Curva S — previsto × reprogramado × realizado</h2>' +
+  var h = '<h2>Curva S — previsto (' + esc(baselineId || 'baseline') +
+    ') × reprogramado × realizado</h2>' +
     '<p class="muted">Desvio contra a baseline (P0): <strong>' + fmtPP(m.deviationPP) + '</strong>' +
     ' · Desvio contra o reprogramado: <strong>' + fmtPP(desvioReprog) + '</strong>' +
     ' · Aderência: <strong>' + fmtPct(m.adherence) + '</strong></p>' +
-    renderCurveFull(model, m, e.reprog, {});
+    renderCurveFull(model, m, e.reprog, { baselineId: baselineId });
   // Tabela DADOS (acumulados lançados → períodos calculados)
   var rows = data.map(function (p, i) {
     var pp = (i > 0 && p.planned !== null && data[i - 1].planned !== null)
@@ -3319,7 +3558,8 @@ function initApp() {
   /* -------- Etapa 1 (Dados do projeto) × Etapa 2 (importação) -------- */
   function fillForm() {
     el('step-projeto').innerHTML =
-      renderProjectForm(state.projetoForm, state.editingProjeto);
+      renderProjectForm(state.projetoForm, state.editingProjeto,
+        state.entries && state.editingProjeto ? state.entries.okrs : []);
   }
   function showStep(n) {
     el('step-projeto').hidden = n !== 1;
@@ -3340,6 +3580,12 @@ function initApp() {
       // Edição posterior (botão "Dados do projeto"): salva nos lançamentos
       // e reaplica a precedência das datas sobre a barra superior.
       state.entries.projeto = normalizeProjeto(state.projetoForm);
+      state.entries.okrs = normalizeOkrGoals(
+        Array.prototype.map.call(el('step-projeto').querySelectorAll('[data-okr-metric]'),
+          function (select, i) {
+            var targets = el('step-projeto').querySelectorAll('[data-okr-target]');
+            return { metric: select.value, target: targets[i] ? targets[i].value : '' };
+          }));
       var pj = state.entries.projeto;
       if (pj.terminoObra && isoToDate(pj.terminoObra)) {
         state.contractualDate = isoToDate(pj.terminoObra);
@@ -3428,7 +3674,8 @@ function initApp() {
           });
         });
     } else {
-      el('schedule-table').innerHTML = renderScheduleTable(m, mt, state.view);
+      el('schedule-table').innerHTML = renderBaselineManager(e) +
+        renderScheduleTable(m, mt, state.view);
       el('activity-detail').innerHTML = state.detailUid
         ? renderActivityDetail(m, mt, state.detailUid) : '';
       Array.prototype.forEach.call(
@@ -3584,6 +3831,22 @@ function initApp() {
         liveText.value, liveOwner.value, liveDue.value, dateToISO(state.statusDate)));
     } else if (action === 'complete-live-acao') {
       completeWeeklyAction(state.entries.acoes[idx], dateToISO(state.statusDate));
+    } else if (action === 'new-baseline') {
+      var motivo = window.prompt('Motivo da nova baseline:');
+      if (motivo === null) return;
+      var aprovadaPor = window.prompt('Aprovada por:');
+      if (aprovadaPor === null) return;
+      try {
+        createBaseline(state.entries, state.model, motivo, aprovadaPor);
+      } catch (err) {
+        window.alert(err.message);
+        return;
+      }
+      state.metrics = computeMetrics(state.model, {
+        statusDate: state.statusDate, contractualDate: state.contractualDate
+      });
+      saveAndRender();
+      return;
     } else if (action === 'add-pend') {
       state.entries.pendencias.push({ tema: '', prazo: '', status: 'Aberta', anotacao: '' });
     } else if (action === 'del-pend') {
@@ -3746,6 +4009,10 @@ function initApp() {
         var data = JSON.parse(String(reader.result));
         var raw = data && data.entries ? data.entries : data;
         state.entries = normalizeEntries(raw);
+        ensureBaselines(state.entries, state.model);
+        state.metrics = computeMetrics(state.model, {
+          statusDate: state.statusDate, contractualDate: state.contractualDate
+        });
         saveAndRender();
       } catch (err) {
         alert('Arquivo de lançamentos inválido: ' + err.message);
@@ -3771,6 +4038,8 @@ function initApp() {
         // Lançamentos (localStorage, por projeto) — aba inicial: One Page
         state.projectKey = projectKeyOf(model);
         state.entries = loadEntries(state.projectKey);
+        ensureBaselines(state.entries, model);
+        saveEntries(state.projectKey, state.entries);
         // Etapa 1 (Dados do projeto) prevalece sobre os dados do arquivo:
         // o que o usuário preencheu no formulário é gravado nos lançamentos
         // deste projeto; se o formulário estiver vazio e o projeto já tiver
@@ -3938,12 +4207,22 @@ if (typeof module !== 'undefined' && module.exports) {
     resumoDiscComputed: resumoDiscComputed,
     emptyEntries: emptyEntries,
     normalizeEntries: normalizeEntries,
+    normalizeBaselines: normalizeBaselines,
+    ensureBaselines: ensureBaselines,
+    createBaseline: createBaseline,
+    applyCurrentBaseline: applyCurrentBaseline,
     /* Etapa 1 — Dados do projeto */
     PROJETO_FIELDS: PROJETO_FIELDS,
     emptyProjeto: emptyProjeto,
     normalizeProjeto: normalizeProjeto,
     projetoHasValues: projetoHasValues,
     renderProjectForm: renderProjectForm,
+    OKR_METRICS: OKR_METRICS,
+    normalizeOkrGoals: normalizeOkrGoals,
+    okrFarol: okrFarol,
+    okrMetricValue: okrMetricValue,
+    okrProgress: okrProgress,
+    renderOkrStrip: renderOkrStrip,
     getWeek: getWeek,
     efetivoTotals: efetivoTotals,
     setEfetivoTotal: setEfetivoTotal,
@@ -3963,6 +4242,7 @@ if (typeof module !== 'undefined' && module.exports) {
     renderOnePage: renderOnePage,
     renderCurveFull: renderCurveFull,
     renderCurveTab: renderCurveTab,
+    renderBaselineManager: renderBaselineManager,
     renderDeviationTab: renderDeviationTab,
     renderPendenciasTab: renderPendenciasTab,
     renderHistogramaTab: renderHistogramaTab,

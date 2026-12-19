@@ -42,6 +42,11 @@ com as fórmulas fechadas na spec da Fase A (14/12/2026). Status do projeto: **p
 - **Aba Cronograma:** busca por nome/EAP (mantém ancestrais), filtro por status, nível de EAP,
   expandir/recolher; colunas EAP · atividade · início · término · duração · % previsto ·
   % real · desvio · status; marcos com ◆; detalhe com predecessoras/sucessoras.
+- **Baselines versionadas:** a primeira abertura cria LB0 com as datas de baseline importadas
+  e mantém essa versão vigente. Em Cronograma, **Nova baseline** congela as datas planejadas
+  atuais após registrar motivo e aprovador; versões anteriores permanecem no histórico,
+  somente para leitura. A legenda da Curva S identifica a baseline vigente (por exemplo,
+  **Previsto (LB1)**); o reprogramado segue como curva de trabalho até uma nova baseline.
 
 ## O que a Fase B faz (controle semanal — modelos Lyon/Santos Brasil)
 
@@ -50,6 +55,10 @@ Ao importar, o app abre na **One Page**. São 9 abas:
 - **One Page (principal):** todos os dashboards em uma página, nos 16 blocos do estudo
   dos modelos: cabeçalho (projeto, contrato, semana, data), farol **PFM** (Matriz PFM da
   Base e Matriz: aderência física × econômica → nota 1–5), avanço físico com farol,
+  faixa superior de **metas OKR da obra** (até 4, configuradas em Dados do projeto),
+  progresso calculado da aderência física mensal, completude semanal do RDO ou desvio
+  físico dentro da tolerância; o farol usa uma regra única: verde ≥ 90% do alvo,
+  amarelo ≥ 70% e < 90%, vermelho < 70%; sem metas, a faixa não é exibida,
   prazo, avanço econômico/CapEx, Curva S resumida, principais marcos (data base ×
   tendência × real, farol de ±3 dias), resumo por disciplina (**tabela manual editável**
   da semana: disciplina/frente, % prev. e % real lançados, desvio e farol calculados pela
@@ -273,10 +282,10 @@ e arquivos sintéticos de P6 XML/XER (62 verificações):
   preenchimento na importação e que editar a contratual e trocar a data de status **não**
   sobrescreve o valor editado.
 
-`node test/test-fase-b.js` — regras da Fase B (89 verificações): status PS, status
+`node test/test-fase-b.js` — regras da Fase B (103 verificações): status PS, status
 automático e contadores do plano de ação, farol PFM contra a grade real da matriz,
 gatilho de −2 p.p., totais dos histogramas, janela/hierarquia/barras da Quinzenal,
-recursos importados e o **caso numérico real da instância Z8/CANOPUS** (aba DADOS,
+recursos importados, baselines versionadas e o **caso numérico real da instância Z8/CANOPUS** (aba DADOS,
 status 14/08/2026: previsto acum. 41,13% × realizado 29,0% × reprogramado digitado
 29,0% → 37% → 45% → 53,11%…; desvio P0 −12,13 p.p., aderência 70,5%); ações abertas
 entre semanas, selo de vencimento e preservação do histórico concluído.
@@ -291,11 +300,13 @@ formulário vazio, valem as regras do arquivo (contratual 26/03/2027, status
 22/01/2027); o round-trip de exportar/importar JSON preserva os 6 campos.
 
 `node test/test-correcoes-onepage.js` — correções da One Page e fonte única
-(76 verificações): recursos/clima/SSMA como lançamento único entre bloco e
-grade/painel, programação de 15 dias com atividades manuais, contrato travado
-da Etapa 1 e o Resumo por disciplina manual (desvio e farol calculados).
+(95 verificações):
+recursos/clima/SSMA como lançamento único entre bloco e grade/painel, programação
+de 15 dias com atividades manuais, contrato travado da Etapa 1, Resumo por
+disciplina manual e metas OKR com progresso/farol calculados e faixa ausente sem
+metas configuradas.
 
-`node test/test-diario.js` — Diário de Obras (77 verificações): normalização de
+`node test/test-diario.js` — Diário de Obras (84 verificações): normalização de
 JSON antigo (sem `dias`; clima legado simples → objeto), clima do Diário na
 mesma fonte da One Page (mm + total + praticável), realizado semanal somado
 dos dias com a grade travada × comportamento antigo sem Diário, ocorrência da
@@ -303,10 +314,9 @@ semana nos pontos de atenção automáticos, completude (2 de 5, depois 3 de 5
 com o dia de clima), fechamento/adendo sem alterar o original, materiais e
 fotos no round-trip JSON e presença do manifest/SW/ícone e da folha do RDO.
 
-> **CI:** o GitHub Actions (`.github/workflows/testes.yml`) roda as 3 suítes
-> originais (Fase A, Fase B e Etapa 1). As suítes de correções e do Diário
-> rodam localmente — incluí-las no CI exige editar o workflow pela web
-> (a integração do app não tem permissão de escrita em workflows).
+> **CI:** o GitHub Actions (`.github/workflows/testes.yml`) roda as 5 suítes:
+> Fase A, Fase B, Etapa 1, correções da One Page e Diário de Obras.
+> O baseline versionado acrescenta 14 verificações às 365 existentes (379 no total).
 
 ## Arquivos
 
