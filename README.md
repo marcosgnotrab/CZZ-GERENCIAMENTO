@@ -42,6 +42,11 @@ com as fórmulas fechadas na spec da Fase A (14/12/2026). Status do projeto: **p
 - **Aba Cronograma:** busca por nome/EAP (mantém ancestrais), filtro por status, nível de EAP,
   expandir/recolher; colunas EAP · atividade · início · término · duração · % previsto ·
   % real · desvio · status; marcos com ◆; detalhe com predecessoras/sucessoras.
+- **Baselines versionadas:** a primeira abertura cria LB0 com as datas de baseline importadas
+  e mantém essa versão vigente. Em Cronograma, **Nova baseline** congela as datas planejadas
+  atuais após registrar motivo e aprovador; versões anteriores permanecem no histórico,
+  somente para leitura. A legenda da Curva S identifica a baseline vigente (por exemplo,
+  **Previsto (LB1)**); o reprogramado segue como curva de trabalho até uma nova baseline.
 
 ## O que a Fase B faz (controle semanal — modelos Lyon/Santos Brasil)
 
@@ -272,10 +277,10 @@ e arquivos sintéticos de P6 XML/XER (62 verificações):
   preenchimento na importação e que editar a contratual e trocar a data de status **não**
   sobrescreve o valor editado.
 
-`node test/test-fase-b.js` — regras da Fase B (82 verificações): status PS, status
+`node test/test-fase-b.js` — regras da Fase B (96 verificações): status PS, status
 automático e contadores do plano de ação, farol PFM contra a grade real da matriz,
 gatilho de −2 p.p., totais dos histogramas, janela/hierarquia/barras da Quinzenal,
-recursos importados e o **caso numérico real da instância Z8/CANOPUS** (aba DADOS,
+recursos importados, baselines versionadas e o **caso numérico real da instância Z8/CANOPUS** (aba DADOS,
 status 14/08/2026: previsto acum. 41,13% × realizado 29,0% × reprogramado digitado
 29,0% → 37% → 45% → 53,11%…; desvio P0 −12,13 p.p., aderência 70,5%).
 
@@ -303,10 +308,9 @@ semana nos pontos de atenção automáticos, completude (2 de 5, depois 3 de 5
 com o dia de clima), fechamento/adendo sem alterar o original, materiais e
 fotos no round-trip JSON e presença do manifest/SW/ícone e da folha do RDO.
 
-> **CI:** o GitHub Actions (`.github/workflows/testes.yml`) roda as 3 suítes
-> originais (Fase A, Fase B e Etapa 1). As suítes de correções e do Diário
-> rodam localmente — incluí-las no CI exige editar o workflow pela web
-> (a integração do app não tem permissão de escrita em workflows).
+> **CI:** o GitHub Actions (`.github/workflows/testes.yml`) roda as 5 suítes:
+> Fase A, Fase B, Etapa 1, correções da One Page e Diário de Obras.
+> O baseline versionado acrescenta 14 verificações às 365 existentes (379 no total).
 
 ## Arquivos
 
