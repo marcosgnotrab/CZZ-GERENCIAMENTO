@@ -267,5 +267,65 @@ console.log('=== (f) Refino 2 — Resumo por disciplina MANUAL da One Page ===')
     dev.includes('PLANO DE AÇÃO'), true);
 }
 
+console.log('=== (g) OKR da obra — progresso calculado e farol ===');
+{
+  const e = app.emptyEntries();
+  e.okrs = [{ metric: 'weekly-rdo', target: 50 }];
+  const days = [app.dateToISO(win.start),
+    app.dateToISO(new Date(win.start.getTime() + 86400000))];
+  days.forEach(iso => { app.getDia(e, iso).fechado = true; });
+  const completion = app.diarioCompletude(e, m.statusDate);
+  check('RDO da semana: dois de cinco dias lançados',
+    completion.lancados + '/' + completion.total, '2/5');
+  const okrValue = app.okrMetricValue(e.okrs[0], model, m, e);
+  check('métrica RDO: progresso medido em 40%',
+    Math.round(okrValue * 10) / 10, 40);
+  const okrProgress = app.okrProgress(e.okrs[0], okrValue);
+  check('meta RDO 50%: progresso calculado em 80% do alvo',
+    Math.round(okrProgress * 10) / 10, 80);
+  const op = app.renderOnePage(model, m, e);
+  check('One Page: faixa OKR no topo', op.includes('class="okr-strip"'), true);
+  check('One Page: indicador com valor conhecido e alvo',
+    op.includes('40,0% <small>alvo 50,0%</small>'), true);
+  check('One Page: progresso aparece com valor calculado',
+    op.includes('data-okr-progress="80.0"'), true);
+  check('One Page: farol amarelo para 80% do alvo',
+    op.includes('class="okr-light okr-yellow">Amarelo</span>'), true);
+  check('farol OKR: 90% do alvo é verde', app.okrFarol(90).key, 'green');
+  check('farol OKR: 70% do alvo é amarelo', app.okrFarol(70).key, 'yellow');
+  check('farol OKR: abaixo de 70% é vermelho', app.okrFarol(69.9).key, 'red');
+  const monthlyGoal = { metric: 'monthly-physical', target: 100 };
+  check('métrica mensal: realizado representa 80% do previsto no mês',
+    Math.round(app.okrMetricValue(monthlyGoal, model, m, e) * 10) / 10, 80);
+  check('meta mensal 100%: progresso calculado em 80% do alvo',
+    app.okrProgress(monthlyGoal, app.okrMetricValue(monthlyGoal, model, m, e)), 80);
+  const deviationGoal = { metric: 'physical-deviation', target: 5 };
+  check('métrica de desvio: progresso relativo à tolerância de 5 p.p.',
+    Math.round(app.okrProgress(deviationGoal,
+      app.okrMetricValue(deviationGoal, model, m, e)) * 10) / 10, 91.7);
+
+  const absent = app.emptyEntries();
+  const noOkr = app.renderOnePage(model, m, absent);
+  check('One Page sem metas: faixa OKR não renderizada',
+    noOkr.includes('class="okr-strip"'), false);
+
+  const normalized = app.normalizeEntries(JSON.parse(JSON.stringify(e)));
+  check('round-trip JSON: OKR preservado',
+    normalized.okrs[0].metric + '/' + normalized.okrs[0].target, 'weekly-rdo/50');
+  check('Dados do projeto: editor oferece os três tipos de métrica',
+    app.OKR_METRICS.every(metric =>
+      app.renderProjectForm(app.emptyProjeto(), true, e.okrs).includes(metric.label)), true);
+  check('Dados do projeto: até quatro seletores de resultado-chave',
+    count(app.renderProjectForm(app.emptyProjeto(), true, e.okrs), 'data-okr-metric'), 4);
+  check('JSON antigo sem OKR: normaliza sem metas',
+    app.normalizeEntries({ v: 1, weeks: {} }).okrs.length, 0);
+  check('normalização: rejeita métrica não permitida e limita a quatro',
+    app.normalizeOkrGoals([
+      { metric: 'weekly-rdo', target: 75 }, { metric: 'new-metric', target: 1 },
+      { metric: 'physical-deviation', target: 5 }, { metric: 'monthly-physical', target: 100 },
+      { metric: 'weekly-rdo', target: 80 }, { metric: 'weekly-rdo', target: 90 }
+    ]).length, 4);
+}
+
 console.log(failures === 0 ? '\nTODOS OS TESTES PASSARAM' : '\n' + failures + ' FALHA(S)');
 process.exit(failures === 0 ? 0 : 1);

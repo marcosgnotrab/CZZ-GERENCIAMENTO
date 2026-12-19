@@ -87,7 +87,16 @@ h3 { color: var(--verde-escuro); margin: 26px 0 10px; font-size: 16px;
   font: inherit; width: 100%; padding: 9px 11px;
   border: 1px solid var(--borda); border-radius: 6px; background: #fff;
 }
+.pj-row select {
+  font: inherit; width: 100%; padding: 9px 11px;
+  border: 1px solid var(--borda); border-radius: 6px; background: #fff;
+}
+.pj-okr-fields { display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: 8px; }
 .pj-row input:focus { outline: 2px solid var(--verde-claro); border-color: var(--verde); }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
 .pj-actions {
   display: flex; justify-content: space-between; align-items: center;
   margin-top: 24px;
@@ -283,6 +292,25 @@ table.schedule .num, table.schedule th.num { text-align: right; }
 .op-head { display: flex; justify-content: space-between; align-items: flex-start;
   gap: 16px; flex-wrap: wrap; }
 .op-head h2 { margin: 0 0 4px; }
+.okr-strip {
+  margin: 12px 0 18px; padding: 14px 16px;
+  border: 1px solid var(--borda); border-radius: 10px; background: #fff;
+}
+.okr-strip > h2 { margin: 0 0 10px; color: var(--verde-escuro); font-size: 17px; }
+.okr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.okr-card { padding: 10px 12px; border: 1px solid var(--bege); border-radius: 8px; }
+.okr-card h3 { margin: 0 0 6px; border: 0; padding: 0; font-size: 13px; }
+.okr-value { margin: 0 0 8px; font-size: 17px; font-weight: 700; }
+.okr-value small { color: var(--cinza); font-size: 12px; font-weight: 400; }
+.okr-progress-row { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 12px; }
+.okr-light { padding: 2px 8px; border-radius: 999px; font-weight: 700; }
+.okr-green { background: #e2efd9; color: #375623; }
+.okr-yellow { background: #fff2cc; color: #7f6000; }
+.okr-red { background: #fde3e3; color: #a10000; }
+.okr-none { background: #eee; color: #555; }
+.okr-progress-track { height: 6px; margin-top: 7px; overflow: hidden; border-radius: 4px; background: #eee; }
+.okr-progress-track span { display: block; height: 100%; background: var(--verde); }
 .op-pfm { text-align: center; }
 .pfm-note { display: inline-flex; align-items: center; justify-content: center;
   width: 58px; height: 58px; border-radius: 50%; font-size: 26px; font-weight: 800;

@@ -1247,13 +1247,34 @@ function projetoHasValues(p) {
 /* Formulário da Etapa 1: rótulos à esquerda e campos à direita, no
  * espírito da aba Entrada do modelo, mas na paleta oficial Concretizze
  * (style.css). Datas como 'AAAA-MM-DD' (valor de input type=date). */
-function renderProjectForm(projeto, editing) {
+function renderProjectForm(projeto, editing, configuredGoals) {
   var p = normalizeProjeto(projeto);
   var rows = PROJETO_FIELDS.map(function (f) {
     return '<div class="pj-row"><label for="pj-' + f.key + '">' + f.label + '</label>' +
       '<input type="' + f.type + '" id="pj-' + f.key + '" data-projeto="' + f.key +
       '" value="' + esc(p[f.key]) + '"></div>';
   }).join('');
+  var okrRows = '';
+  if (editing) {
+    var goals = normalizeOkrGoals(configuredGoals);
+    okrRows = '<h3>Resultados-chave (OKR) da obra</h3>' +
+      '<p class="muted">Configure até 4 metas. O progresso é calculado automaticamente pelas métricas da One Page. ' +
+      'Para desvio físico, o alvo é o limite tolerado em pontos percentuais.</p>' +
+      goals.concat(Array(Math.max(0, 4 - goals.length)).fill(null)).map(function (goal, i) {
+        return '<div class="pj-row"><label for="pj-okr-metric-' + i + '">Resultado-chave ' + (i + 1) + '</label>' +
+          '<div class="pj-okr-fields"><select id="pj-okr-metric-' + i + '" data-okr-metric>' +
+          '<option value="">Sem meta</option>' +
+          OKR_METRICS.map(function (metric) {
+            return '<option value="' + metric.key + '"' +
+              (goal && goal.metric === metric.key ? ' selected' : '') + '>' +
+              esc(metric.label) + '</option>';
+          }).join('') + '</select>' +
+          '<label class="sr-only" for="pj-okr-target-' + i + '">Alvo numérico da meta ' + (i + 1) + '</label>' +
+          '<input type="number" min="0.01" step="any" id="pj-okr-target-' + i +
+          '" data-okr-target placeholder="Alvo" value="' + (goal ? esc(goal.target) : '') + '">' +
+          '</div></div>';
+      }).join('');
+  }
   return '<div class="pj-form">' +
     '<p class="step-tag">Etapa 1 de 2 · Dados do projeto</p>' +
     '<h2>Dados do projeto</h2>' +
@@ -1262,7 +1283,7 @@ function renderProjectForm(projeto, editing) {
         'cabeçalho da One Page e do relatório impresso.'
       : 'Preencha os dados do projeto. Na etapa seguinte, você importa o ' +
         'cronograma (XML ou XER).') + '</p>' +
-    rows +
+    rows + okrRows +
     '<div class="pj-actions"><span></span>' +
     '<button type="button" id="btn-continue" class="btn-primary">' +
     (editing ? 'Salvar e voltar' : 'Continuar') + '</button></div>' +
@@ -1290,13 +1311,99 @@ function saveProjetoDraft(p) {
 /* ==================== Lançamentos semanais (Fase B) ====================
  * O que não vem do cronograma importado é lançado no app e fica salvo no
  * navegador (localStorage), por projeto. Exportação/importação em JSON.
- * Estrutura: { v, projeto{6 campos da Etapa 1}, meta, economico, rev,
+ * Estrutura: { v, projeto{6 campos da Etapa 1}, okrs[], meta, economico, rev,
  *   weeks{ 'AAAA-MM-DD': {...} },
  *   pendencias[], acoes[], desvios{uid}, riscos{uid}, marcosTendencia{uid},
  *   recursos{uid}, reprog{finishDate, points{}}, subcontratadas[], fotos[],
  *   progManual[]{nome, inicio, fim, recurso, risco} }
  */
 var ENTRIES_PREFIX = 'czz-gestao:lancamentos:v1:';
+/* OKRs suportam apenas métricas já calculadas pela aplicação. */
+var OKR_METRICS = [
+  { key: 'monthly-physical', label: 'Avanço físico realizado × previsto do mês' },
+  { key: 'weekly-rdo', label: '% de dias com RDO lançado na semana' },
+  { key: 'physical-deviation', label: 'Desvio físico atual dentro do tolerado' }
+];
+function normalizeOkrGoals(goals) {
+  if (!Array.isArray(goals)) return [];
+  var validKeys = OKR_METRICS.map(function (metric) { return metric.key; });
+  return goals.map(function (goal) {
+    goal = goal || {};
+    var target = Number(goal.target);
+    if (validKeys.indexOf(goal.metric) < 0 || !Number.isFinite(target) || target <= 0) return null;
+    return { metric: goal.metric, target: target };
+  }).filter(Boolean).slice(0, 4);
+}
+/* Regra única do farol OKR: verde ≥ 90% do alvo; amarelo ≥ 70% e < 90%;
+ * vermelho < 70%. O progresso é relativo ao alvo, não um campo digitável. */
+function okrFarol(progressPct) {
+  if (progressPct === null || progressPct === undefined || !Number.isFinite(progressPct)) return null;
+  if (progressPct >= 90) return { key: 'green', label: 'Verde' };
+  if (progressPct >= 70) return { key: 'yellow', label: 'Amarelo' };
+  return { key: 'red', label: 'Vermelho' };
+}
+function okrMetricValue(goal, model, metrics, entries) {
+  if (goal.metric === 'monthly-physical') {
+    var date = metrics.statusDate;
+    var monthStart = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
+    var baselineLeaves = metrics.leaves.filter(function (activity) {
+      return activity.baselineStart && activity.baselineFinish;
+    });
+    var plannedStart = weightedPct(baselineLeaves, function (activity) {
+      return plannedFractionAt(activity, monthStart) * 100;
+    });
+    var plannedEnd = weightedPct(baselineLeaves, function (activity) {
+      return plannedFractionAt(activity, date) * 100;
+    });
+    var realizedStart = weightedPct(baselineLeaves, function (activity) {
+      return activity.percent * realizedFractionAt(activity, monthStart, date);
+    });
+    var realizedEnd = weightedPct(baselineLeaves, function (activity) {
+      return activity.percent * realizedFractionAt(activity, date, date);
+    });
+    var plannedDelta = plannedEnd - plannedStart;
+    return plannedDelta > 0 ? ((realizedEnd - realizedStart) / plannedDelta) * 100 : null;
+  }
+  if (goal.metric === 'weekly-rdo') {
+    var completeness = diarioCompletude(entries, metrics.statusDate);
+    return completeness.total > 0 ? (completeness.lancados / completeness.total) * 100 : null;
+  }
+  if (goal.metric === 'physical-deviation') return metrics.deviationPP;
+  return null;
+}
+function okrProgress(goal, value) {
+  if (value === null || value === undefined || !Number.isFinite(value)) return null;
+  if (goal.metric === 'physical-deviation') {
+    return value === 0 ? 100 : Math.min(100, (goal.target / Math.abs(value)) * 100);
+  }
+  return Math.max(0, (value / goal.target) * 100);
+}
+function renderOkrStrip(model, metrics, entries) {
+  var goals = normalizeOkrGoals(entries.okrs);
+  if (!goals.length) return '';
+  var cards = goals.map(function (goal) {
+    var metric = OKR_METRICS.find(function (item) { return item.key === goal.metric; });
+    var value = okrMetricValue(goal, model, metrics, entries);
+    var progress = okrProgress(goal, value);
+    var light = okrFarol(progress);
+    var valueText = value === null || value === undefined
+      ? '—' : goal.metric === 'physical-deviation' ? fmtPP(value) : fmtPct(value);
+    var targetText = goal.metric === 'physical-deviation' ? fmtPP(goal.target) : fmtPct(goal.target);
+    return '<article class="okr-card" data-okr="' + goal.metric + '">' +
+      '<h3>' + esc(metric.label) + '</h3>' +
+      '<p class="okr-value">' + valueText + ' <small>alvo ' + targetText + '</small></p>' +
+      '<div class="okr-progress-row"><span data-okr-progress="' +
+      (progress === null ? '' : progress.toFixed(1)) + '">Progresso: ' +
+      (progress === null ? '—' : progress.toFixed(1).replace('.', ',') + '%') + '</span>' +
+      (light ? '<span class="okr-light okr-' + light.key + '">' + light.label + '</span>' :
+        '<span class="okr-light okr-none">Sem dados</span>') + '</div>' +
+      (progress === null ? '' : '<div class="okr-progress-track"><span style="width:' +
+        Math.min(100, progress).toFixed(1) + '%"></span></div>') +
+      '</article>';
+  }).join('');
+  return '<section class="okr-strip" aria-label="Metas da obra">' +
+    '<h2>Metas da obra · OKR</h2><div class="okr-grid">' + cards + '</div></section>';
+}
 /* Funções-semente dos histogramas: as 16 funções reais do quadro MÃO DE OBRA
  * da Programação Semanal, classificadas pela regra do estudo de classificação
  * (MOD = executa; MOI = apoia/supervisiona) + os 10 equipamentos reais da
@@ -1341,7 +1448,7 @@ function emptyEntries() {
     marcosTendencia: {}, recursos: {},
     reprog: { finishDate: '', points: {} },
     subcontratadas: [], fotos: [], progManual: [],
-    dias: {}
+    dias: {}, okrs: []
   };
 }
 function normalizeProgManual(list) {
@@ -1373,6 +1480,7 @@ function normalizeEntries(e) {
   base.subcontratadas = e.subcontratadas || [];
   base.fotos = e.fotos || [];
   base.progManual = normalizeProgManual(e.progManual);
+  base.okrs = normalizeOkrGoals(e.okrs);
   /* Diário de Obras: JSON sem o bloco `dias` vira {} (sem perda) — e o
    * clima de cada semana é normalizado para o objeto estendido
    * {mm, condicao, praticavel} (valores legados simples viram mm). */
@@ -2235,6 +2343,8 @@ function renderOnePage(model, metrics, entries) {
       : '<div class="op-pfm"><span class="pfm-note pfm-none">—</span>' +
         '<small>PFM (lance o avanço econômico)</small></div>') +
     '</section>';
+
+  h += renderOkrStrip(model, m, e);
 
   // Blocos 3, 5, 6 — cards físicos/prazo/econômico (+ farol físico no bloco 3)
   h += '<div class="cards">' +
@@ -3233,7 +3343,8 @@ function initApp() {
   /* -------- Etapa 1 (Dados do projeto) × Etapa 2 (importação) -------- */
   function fillForm() {
     el('step-projeto').innerHTML =
-      renderProjectForm(state.projetoForm, state.editingProjeto);
+      renderProjectForm(state.projetoForm, state.editingProjeto,
+        state.entries && state.editingProjeto ? state.entries.okrs : []);
   }
   function showStep(n) {
     el('step-projeto').hidden = n !== 1;
@@ -3254,6 +3365,12 @@ function initApp() {
       // Edição posterior (botão "Dados do projeto"): salva nos lançamentos
       // e reaplica a precedência das datas sobre a barra superior.
       state.entries.projeto = normalizeProjeto(state.projetoForm);
+      state.entries.okrs = normalizeOkrGoals(
+        Array.prototype.map.call(el('step-projeto').querySelectorAll('[data-okr-metric]'),
+          function (select, i) {
+            var targets = el('step-projeto').querySelectorAll('[data-okr-target]');
+            return { metric: select.value, target: targets[i] ? targets[i].value : '' };
+          }));
       var pj = state.entries.projeto;
       if (pj.terminoObra && isoToDate(pj.terminoObra)) {
         state.contractualDate = isoToDate(pj.terminoObra);
@@ -3838,6 +3955,12 @@ if (typeof module !== 'undefined' && module.exports) {
     normalizeProjeto: normalizeProjeto,
     projetoHasValues: projetoHasValues,
     renderProjectForm: renderProjectForm,
+    OKR_METRICS: OKR_METRICS,
+    normalizeOkrGoals: normalizeOkrGoals,
+    okrFarol: okrFarol,
+    okrMetricValue: okrMetricValue,
+    okrProgress: okrProgress,
+    renderOkrStrip: renderOkrStrip,
     getWeek: getWeek,
     efetivoTotals: efetivoTotals,
     setEfetivoTotal: setEfetivoTotal,
