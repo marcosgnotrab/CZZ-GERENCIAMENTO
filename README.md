@@ -131,6 +131,11 @@ só lançamento da semana, editável no bloco da One Page e no painel; as
 - **Importar lançamentos:** carrega o JSON no mesmo projeto (outro computador/navegador).
 - Trocar a **data de status** muda a semana de lançamento exibida; semanas anteriores
   ficam guardadas e alimentam os gráficos dos histogramas.
+- O **Plano de ação dos desvios** é persistido por obra em `acoes` (id, texto,
+  responsável, prazo, origem/data de status, status e data de conclusão). A One Page
+  lista todas as ações abertas, independentemente da semana corrente, marca **VENCIDA**
+  quando o prazo é anterior à data de status e mantém as concluídas no histórico.
+  Essa camada não altera a coluna **Ação** do resumo por disciplina.
 - Fotos são reduzidas no navegador (máx. 1200 px, JPEG) antes de salvar — no máximo 2
   por semana (One Page) e 4 por dia (Diário).
 
@@ -277,12 +282,13 @@ e arquivos sintéticos de P6 XML/XER (62 verificações):
   preenchimento na importação e que editar a contratual e trocar a data de status **não**
   sobrescreve o valor editado.
 
-`node test/test-fase-b.js` — regras da Fase B (96 verificações): status PS, status
+`node test/test-fase-b.js` — regras da Fase B (103 verificações): status PS, status
 automático e contadores do plano de ação, farol PFM contra a grade real da matriz,
 gatilho de −2 p.p., totais dos histogramas, janela/hierarquia/barras da Quinzenal,
 recursos importados, baselines versionadas e o **caso numérico real da instância Z8/CANOPUS** (aba DADOS,
 status 14/08/2026: previsto acum. 41,13% × realizado 29,0% × reprogramado digitado
-29,0% → 37% → 45% → 53,11%…; desvio P0 −12,13 p.p., aderência 70,5%).
+29,0% → 37% → 45% → 53,11%…; desvio P0 −12,13 p.p., aderência 70,5%); ações abertas
+entre semanas, selo de vencimento e preservação do histórico concluído.
 
 `node test/test-etapa1.js` — Etapa 1 · Dados do projeto (42 verificações): o
 formulário tem exatamente os 6 campos do print (na ordem, 3 deles de data) e
