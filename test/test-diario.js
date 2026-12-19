@@ -168,6 +168,28 @@ console.log('=== (6) Fechamento do dia + adendo ===');
   const d = app.getDia(e, '2027-01-20');
   d.atividades.push({ texto: 'Concretagem da laje', situacao: 'Concluída', codigo: 'R' });
   d.fechado = true;
+  check('função única: dia fechado renderiza disabled',
+    app.renderClimaDiaInput(e, app.getWeek(e, wkKey), '2027-01-20').includes('disabled'), true);
+  check('função única: dia aberto fica editável',
+    app.renderClimaDiaInput(e, app.getWeek(e, wkKey), '2027-01-18').includes('disabled'), false);
+  const opClosed = app.renderOnePage(model, m, e);
+  check('One Page bloco Clima: dia fechado renderiza disabled',
+    opClosed.includes('data-clima="2027-01-20"') &&
+    opClosed.includes('data-clima="2027-01-20" value="" disabled title="Dia fechado no Diário — reabra para editar"'), true);
+  check('One Page editor semanal: dia fechado renderiza disabled',
+    count(opClosed, 'data-clima="2027-01-20"') >= 2 &&
+    count(opClosed, 'disabled title="Dia fechado no Diário — reabra para editar"') >= 2, true);
+  check('One Page editor semanal: dia aberto fica editável',
+    opClosed.includes('data-clima="2027-01-18" value=""') &&
+    !opClosed.includes('data-clima="2027-01-18" value="" disabled'), true);
+  const dtClosed = app.renderDiarioTab(model, m, e, '2027-01-20');
+  check('Diário: dia fechado renderiza disabled',
+    dtClosed.includes('data-clima="2027-01-20"') &&
+    dtClosed.includes('disabled title="Dia fechado no Diário — reabra para editar"'), true);
+  const dtOpen = app.renderDiarioTab(model, m, e, '2027-01-18');
+  check('Diário: dia aberto fica editável',
+    dtOpen.includes('data-clima="2027-01-18"') &&
+    !dtOpen.includes('data-clima="2027-01-18" value="" disabled'), true);
   const dt = app.renderDiarioTab(model, m, e, '2027-01-20');
   check('dia fechado: selo exibido', dt.includes('Dia fechado'), true);
   check('dia fechado: botão reabrir', dt.includes('data-action="dia-reabrir"'), true);

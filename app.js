@@ -1500,6 +1500,23 @@ function setClimaDia(week, iso, patch) {
   week.clima[iso] = cur;
   return cur;
 }
+/* Renderização única do campo de chuva: respeita o fechamento do dia. */
+function renderClimaDiaInput(entries, week, iso, options) {
+  var opts = options || {};
+  var fechado = !!(entries && entries.dias && entries.dias[iso] &&
+    entries.dias[iso].fechado);
+  var cd = climaDia(week, iso);
+  var out = '<input type="number" min="0" step="0.1"';
+  if (opts.className) out += ' class="' + esc(opts.className) + '"';
+  out += ' data-clima="' + iso + '" value="' + esc(cd.mm) + '"';
+  if (fechado) {
+    out += ' disabled title="Dia fechado no Diário — reabra para editar"';
+  } else if (opts.title) {
+    out += ' title="' + esc(opts.title) + '"';
+  }
+  out += '>';
+  return out;
+}
 
 function emptyDia() {
   return {
@@ -2375,13 +2392,12 @@ function renderOnePage(model, metrics, entries) {
     var pratCls = cdia.praticavel === 'Praticável' ? 'prat-ok'
       : cdia.praticavel === 'Parcial' ? 'prat-parcial'
       : cdia.praticavel === 'Impraticável' ? 'prat-nao' : '';
-    var diaFech = e.dias && e.dias[cIso] && e.dias[cIso].fechado;
     climaDias.push('<td><small>' + ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'][ci] + ' ' +
       fmtDate(cday).slice(0, 5) + '</small><br>' +
-      '<input type="number" min="0" step="0.1" class="mini-input num clima-input no-print" data-clima="' +
-      cIso + '" value="' + esc(cdia.mm) +
-      '" title="Chuva do dia (mm) — mesmo lançamento do Diário e do painel"' +
-      (diaFech ? ' disabled title="Dia fechado no Diário — reabra para editar"' : '') + '>' +
+      renderClimaDiaInput(e, week, cIso, {
+        className: 'mini-input num clima-input no-print',
+        title: 'Chuva do dia (mm) — mesmo lançamento do Diário e do painel'
+      }) +
       '<span class="print-only">' + (mm ? String(mm).replace('.', ',') + ' mm' : '—') + '</span>' +
       (cdia.praticavel
         ? '<br><small class="clima-prat ' + pratCls + '">' + esc(cdia.praticavel) + '</small>' : '') +
@@ -2466,8 +2482,7 @@ function renderOnePage(model, metrics, entries) {
     var cday2 = addDays(win.start, cj);
     var iso2 = dateToISO(cday2);
     climaInputs += '<label>' + dayNames[cj] + ' ' + fmtDate(cday2).slice(0, 5) +
-      '<input type="number" min="0" step="0.1" data-clima="' + iso2 + '" value="' +
-      esc(climaDia(week, iso2).mm) + '"></label>';
+      renderClimaDiaInput(e, week, iso2) + '</label>';
   }
   h += '<details class="op-editor"><summary>Dados da semana e do projeto (lançamentos)</summary>' +
     '<div class="form-grid">' +
@@ -2828,8 +2843,7 @@ function renderDiarioTab(model, metrics, entries, diaISO) {
 
   // Clima do dia — MESMA fonte do bloco Clima da One Page e do painel
   h += '<h3>Clima do dia</h3><div class="form-grid">' +
-    '<label>Chuva (mm)<input type="number" min="0" step="0.1" data-clima="' + sel + '" value="' +
-    esc(cd.mm) + '"' + dis + '></label>' +
+    '<label>Chuva (mm)' + renderClimaDiaInput(e, week, sel) + '</label>' +
     '<label>Condição do tempo<select data-dia-clima="condicao" data-dia="' + sel + '"' + dis + '>' +
     diaOpts(CLIMA_CONDICOES, cd.condicao) + '</select></label>' +
     '<label>Dia praticável<select data-dia-clima="praticavel" data-dia="' + sel + '"' + dis + '>' +
@@ -3856,6 +3870,7 @@ if (typeof module !== 'undefined' && module.exports) {
     normalizeClimaMap: normalizeClimaMap,
     climaDia: climaDia,
     setClimaDia: setClimaDia,
+    renderClimaDiaInput: renderClimaDiaInput,
     emptyDia: emptyDia,
     normalizeDia: normalizeDia,
     normalizeDias: normalizeDias,
