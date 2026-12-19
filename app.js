@@ -1448,8 +1448,107 @@ function emptyEntries() {
     marcosTendencia: {}, recursos: {},
     reprog: { finishDate: '', points: {} },
     subcontratadas: [], fotos: [], progManual: [],
-    dias: {}, okrs: []
+    dias: {}, okrs: [], baselines: [], baselineVigenteId: ''
   };
+}
+function normalizeBaselines(baselines) {
+  if (!Array.isArray(baselines)) return [];
+  return baselines.filter(function (baseline) {
+    return baseline && typeof baseline === 'object';
+  }).map(function (baseline) {
+    return {
+      id: String(baseline.id || ''),
+      nome: String(baseline.nome || ''),
+      criadaEm: String(baseline.criadaEm || ''),
+      motivo: String(baseline.motivo || ''),
+      aprovadaPor: String(baseline.aprovadaPor || ''),
+      atividades: Array.isArray(baseline.atividades)
+        ? baseline.atividades.map(function (activity) {
+            return {
+              uid: String(activity && activity.uid || ''),
+              codigo: String(activity && activity.codigo || ''),
+              nome: String(activity && activity.nome || ''),
+              inicio: activity && activity.inicio ? String(activity.inicio) : null,
+              termino: activity && activity.termino ? String(activity.termino) : null
+            };
+          }) : []
+    };
+  });
+}
+function snapshotActivities(model, plannedDates) {
+  return model.activities.map(function (activity) {
+    var dates = plannedDates
+      ? { inicio: activity.start, termino: activity.finish }
+      : { inicio: activity.baselineStart, termino: activity.baselineFinish };
+    return {
+      uid: String(activity.uid),
+      codigo: String(activity.code || ''),
+      nome: String(activity.name || ''),
+      inicio: dates.inicio ? dateToISO(dates.inicio) : null,
+      termino: dates.termino ? dateToISO(dates.termino) : null
+    };
+  });
+}
+function applyCurrentBaseline(entries, model) {
+  var active = entries.baselines.find(function (baseline) {
+    return baseline.id === entries.baselineVigenteId;
+  });
+  if (!active) return;
+  var byUid = Object.create(null);
+  active.atividades.forEach(function (activity) {
+    byUid[activity.uid] = activity;
+  });
+  model.activities.forEach(function (activity) {
+    if (!Object.prototype.hasOwnProperty.call(byUid, String(activity.uid))) return;
+    var dates = byUid[String(activity.uid)];
+    activity.baselineStart = isoToDate(dates.inicio);
+    activity.baselineFinish = isoToDate(dates.termino);
+  });
+}
+function ensureBaselines(entries, model, createdAt) {
+  entries.baselines = normalizeBaselines(entries.baselines);
+  if (!entries.baselines.length) {
+    entries.baselines.push({
+      id: 'LB0',
+      nome: 'Baseline inicial',
+      criadaEm: createdAt || dateToISO(new Date()),
+      motivo: 'Baseline atual importada',
+      aprovadaPor: 'Importação inicial',
+      atividades: snapshotActivities(model, false)
+    });
+    entries.baselineVigenteId = 'LB0';
+  } else if (!entries.baselines.some(function (baseline) {
+    return baseline.id === entries.baselineVigenteId;
+  })) {
+    entries.baselineVigenteId = entries.baselines[entries.baselines.length - 1].id;
+  }
+  applyCurrentBaseline(entries, model);
+  return entries;
+}
+function createBaseline(entries, model, motivo, aprovadaPor, createdAt) {
+  motivo = String(motivo || '').trim();
+  aprovadaPor = String(aprovadaPor || '').trim();
+  if (!motivo || !aprovadaPor) {
+    throw new Error('Informe o motivo e quem aprovou a nova baseline.');
+  }
+  ensureBaselines(entries, model, createdAt);
+  var nextNumber = entries.baselines.reduce(function (max, baseline) {
+    var match = /^LB(\d+)$/.exec(baseline.id);
+    return match ? Math.max(max, Number(match[1])) : max;
+  }, -1) + 1;
+  var id = 'LB' + nextNumber;
+  var baseline = {
+    id: id,
+    nome: 'Baseline ' + id,
+    criadaEm: createdAt || dateToISO(new Date()),
+    motivo: motivo,
+    aprovadaPor: aprovadaPor,
+    atividades: snapshotActivities(model, true)
+  };
+  entries.baselines.push(baseline);
+  entries.baselineVigenteId = id;
+  applyCurrentBaseline(entries, model);
+  return baseline;
 }
 function normalizeProgManual(list) {
   if (!Array.isArray(list)) return [];
@@ -1485,6 +1584,8 @@ function normalizeEntries(e) {
    * clima de cada semana é normalizado para o objeto estendido
    * {mm, condicao, praticavel} (valores legados simples viram mm). */
   base.dias = normalizeDias(e.dias);
+  base.baselines = normalizeBaselines(e.baselines);
+  base.baselineVigenteId = String(e.baselineVigenteId || '');
   Object.keys(base.weeks).forEach(function (k) {
     if (base.weeks[k] && base.weeks[k].clima) {
       base.weeks[k].clima = normalizeClimaMap(base.weeks[k].clima);
@@ -2118,6 +2219,30 @@ function renderScheduleTable(model, metrics, view) {
     '</tr></thead><tbody>' + rows + '</tbody></table></div>';
 }
 
+function renderBaselineManager(entries) {
+  var activeId = entries.baselineVigenteId;
+  var history = entries.baselines.map(function (baseline) {
+    var dates = baseline.atividades.map(function (activity) {
+      return '<li>' + esc((activity.codigo ? activity.codigo + ' · ' : '') +
+        (activity.nome || activity.uid)) + ': ' + fmtDate(isoToDate(activity.inicio)) +
+        ' a ' + fmtDate(isoToDate(activity.termino)) + '</li>';
+    }).join('');
+    return '<li><strong>' + esc(baseline.id) + ' · ' + esc(baseline.nome) +
+      (baseline.id === activeId ? ' <span class="baseline-current">(vigente)</span>' : '') +
+      '</strong><span>Criada em ' + fmtDate(isoToDate(baseline.criadaEm)) +
+      ' · Motivo: ' + esc(baseline.motivo) +
+      ' · Aprovada por: ' + esc(baseline.aprovadaPor) + '</span>' +
+      '<details><summary>Ver datas congeladas (' + baseline.atividades.length +
+      ' atividades)</summary><ol>' + (dates || '<li>Sem datas de atividades registradas.</li>') +
+      '</ol></details></li>';
+  }).join('');
+  return '<section class="baseline-manager" aria-label="Histórico de baselines">' +
+    '<div><h3>Baseline vigente: ' + esc(activeId || '—') + '</h3>' +
+    '<p class="muted">As baselines anteriores ficam preservadas e somente para leitura.</p></div>' +
+    '<button type="button" class="btn-primary" data-action="new-baseline">Nova baseline</button>' +
+    '<ol>' + history + '</ol></section>';
+}
+
 function renderActivityDetail(model, metrics, uid) {
   var byUid = {};
   model.activities.forEach(function (a) { byUid[a.uid] = a; });
@@ -2255,7 +2380,9 @@ function renderCurveFull(model, metrics, reprog, opts) {
   s += '</svg>';
   s += '<div class="legend">' +
     ((metrics.hasBaseline || metrics.partialBaseline)
-      ? '<span><i class="sw planned"></i>Previsto acumulado (baseline)</span>' : '') +
+      ? '<span><i class="sw planned"></i>' +
+        (opts.baselineId ? 'Previsto (' + esc(opts.baselineId) + ')' : 'Previsto acumulado (baseline)') +
+        '</span>' : '') +
     '<span><i class="sw reprog"></i>Reprogramado acumulado</span>' +
     '<span><i class="sw realized"></i>Realizado acumulado</span>' +
     (metrics.tendenciaDate ? '<span><i class="sw trend"></i>Tendência</span>' : '') +
@@ -2637,15 +2764,17 @@ function renderOnePage(model, metrics, entries) {
 /* ==================== Aba Curva S ==================== */
 function renderCurveTab(model, metrics, entries) {
   var m = metrics, e = entries;
+  var baselineId = e.baselineVigenteId || '';
   var data = buildCurveData(model, m, e.reprog);
   var disc = disciplineRows(model, m, e.reprog);
   var desvioReprog = (disc.reprogStatus !== null && m.realPct !== null)
     ? m.realPct - disc.reprogStatus : null;
-  var h = '<h2>Curva S — previsto × reprogramado × realizado</h2>' +
+  var h = '<h2>Curva S — previsto (' + esc(baselineId || 'baseline') +
+    ') × reprogramado × realizado</h2>' +
     '<p class="muted">Desvio contra a baseline (P0): <strong>' + fmtPP(m.deviationPP) + '</strong>' +
     ' · Desvio contra o reprogramado: <strong>' + fmtPP(desvioReprog) + '</strong>' +
     ' · Aderência: <strong>' + fmtPct(m.adherence) + '</strong></p>' +
-    renderCurveFull(model, m, e.reprog, {});
+    renderCurveFull(model, m, e.reprog, { baselineId: baselineId });
   // Tabela DADOS (acumulados lançados → períodos calculados)
   var rows = data.map(function (p, i) {
     var pp = (i > 0 && p.planned !== null && data[i - 1].planned !== null)
@@ -3459,7 +3588,8 @@ function initApp() {
           });
         });
     } else {
-      el('schedule-table').innerHTML = renderScheduleTable(m, mt, state.view);
+      el('schedule-table').innerHTML = renderBaselineManager(e) +
+        renderScheduleTable(m, mt, state.view);
       el('activity-detail').innerHTML = state.detailUid
         ? renderActivityDetail(m, mt, state.detailUid) : '';
       Array.prototype.forEach.call(
@@ -3598,7 +3728,23 @@ function initApp() {
     if (!action) return;
     var idx = +t.getAttribute('data-idx');
     var wk = currentWeek();
-    if (action === 'add-pend') {
+    if (action === 'new-baseline') {
+      var motivo = window.prompt('Motivo da nova baseline:');
+      if (motivo === null) return;
+      var aprovadaPor = window.prompt('Aprovada por:');
+      if (aprovadaPor === null) return;
+      try {
+        createBaseline(state.entries, state.model, motivo, aprovadaPor);
+      } catch (err) {
+        window.alert(err.message);
+        return;
+      }
+      state.metrics = computeMetrics(state.model, {
+        statusDate: state.statusDate, contractualDate: state.contractualDate
+      });
+      saveAndRender();
+      return;
+    } else if (action === 'add-pend') {
       state.entries.pendencias.push({ tema: '', prazo: '', status: 'Aberta', anotacao: '' });
     } else if (action === 'del-pend') {
       state.entries.pendencias.splice(idx, 1);
@@ -3760,6 +3906,10 @@ function initApp() {
         var data = JSON.parse(String(reader.result));
         var raw = data && data.entries ? data.entries : data;
         state.entries = normalizeEntries(raw);
+        ensureBaselines(state.entries, state.model);
+        state.metrics = computeMetrics(state.model, {
+          statusDate: state.statusDate, contractualDate: state.contractualDate
+        });
         saveAndRender();
       } catch (err) {
         alert('Arquivo de lançamentos inválido: ' + err.message);
@@ -3785,6 +3935,8 @@ function initApp() {
         // Lançamentos (localStorage, por projeto) — aba inicial: One Page
         state.projectKey = projectKeyOf(model);
         state.entries = loadEntries(state.projectKey);
+        ensureBaselines(state.entries, model);
+        saveEntries(state.projectKey, state.entries);
         // Etapa 1 (Dados do projeto) prevalece sobre os dados do arquivo:
         // o que o usuário preencheu no formulário é gravado nos lançamentos
         // deste projeto; se o formulário estiver vazio e o projeto já tiver
@@ -3949,6 +4101,10 @@ if (typeof module !== 'undefined' && module.exports) {
     resumoDiscComputed: resumoDiscComputed,
     emptyEntries: emptyEntries,
     normalizeEntries: normalizeEntries,
+    normalizeBaselines: normalizeBaselines,
+    ensureBaselines: ensureBaselines,
+    createBaseline: createBaseline,
+    applyCurrentBaseline: applyCurrentBaseline,
     /* Etapa 1 — Dados do projeto */
     PROJETO_FIELDS: PROJETO_FIELDS,
     emptyProjeto: emptyProjeto,
@@ -3980,6 +4136,7 @@ if (typeof module !== 'undefined' && module.exports) {
     renderOnePage: renderOnePage,
     renderCurveFull: renderCurveFull,
     renderCurveTab: renderCurveTab,
+    renderBaselineManager: renderBaselineManager,
     renderDeviationTab: renderDeviationTab,
     renderPendenciasTab: renderPendenciasTab,
     renderHistogramaTab: renderHistogramaTab,

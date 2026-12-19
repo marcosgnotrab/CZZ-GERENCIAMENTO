@@ -171,6 +171,54 @@ console.log('=== Arquivo de validação — disciplinas, curva e One Page ===');
     histHtml.includes('Terceirizada (Sub-Contratada)'), true);
 }
 
+console.log('=== Baselines versionadas e registro de mudança ===');
+{
+  const withoutBaseline = app.parseScheduleFile(
+    fs.readFileSync(path.join(__dirname, 'fixtures', 'obra-exemplo-msproject.xml'), 'utf8'),
+    'obra-exemplo-msproject.xml');
+  app.ensureBaselines(app.emptyEntries(), withoutBaseline, '2027-01-22');
+  check('migração sem baseline não altera o cálculo da importação',
+    app.computeMetrics(withoutBaseline, {}).hasBaseline, false);
+
+  const model = app.parseScheduleFile(validacao, 'obra-exemplo-validacao-fase-a.xml');
+  const entries = app.emptyEntries();
+  app.ensureBaselines(entries, model, '2027-01-22');
+  const originalBaseline = JSON.stringify(entries.baselines[0]);
+  const activity = model.activities.find(a => a.isLeaf && !a.isMilestone);
+  check('migração cria LB0 como vigente', entries.baselineVigenteId, 'LB0');
+  check('LB0 mantém a baseline importada',
+    entries.baselines[0].atividades.find(a => a.uid === activity.uid).inicio,
+    app.dateToISO(activity.baselineStart));
+
+  activity.start = D('2027-02-01');
+  activity.finish = D('2027-02-12');
+  const created = app.createBaseline(entries, model,
+    'Reprogramação aprovada', 'Marcos', '2027-01-23');
+  check('nova baseline recebe o próximo ID', created.id, 'LB1');
+  check('nova baseline congela o início planejado',
+    created.atividades.find(a => a.uid === activity.uid).inicio, '2027-02-01');
+  check('nova baseline congela o término planejado',
+    created.atividades.find(a => a.uid === activity.uid).termino, '2027-02-12');
+  check('nova baseline passa a ser vigente', entries.baselineVigenteId, 'LB1');
+  check('baseline vigente aplicada ao cronograma',
+    app.dateToISO(activity.baselineStart), '2027-02-01');
+  check('LB0 permanece intacta', JSON.stringify(entries.baselines[0]), originalBaseline);
+
+  const history = app.renderBaselineManager(entries);
+  check('histórico legível inclui motivo e aprovador',
+    history.includes('Baseline atual importada') && history.includes('Marcos'), true);
+  check('histórico marca LB1 como vigente',
+    history.includes('LB1') && history.includes('(vigente)'), true);
+  check('datas da baseline antiga ficam legíveis no histórico',
+    history.includes(activity.name) && history.includes('04/01/2027'), true);
+  const metrics = app.computeMetrics(model, { statusDate: D('2027-01-22') });
+  const curve = app.renderCurveTab(model, metrics, entries);
+  check('Curva S identifica a baseline vigente',
+    curve.includes('Previsto (LB1)'), true);
+  check('Curva de trabalho reprogramado continua disponível',
+    curve.includes('Reprogramado acumulado'), true);
+}
+
 console.log('=== Lançamentos — histogramas (SUMIFS) e persistência ===');
 {
   const e = app.emptyEntries();

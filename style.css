@@ -198,6 +198,19 @@ h3 { color: var(--verde-escuro); margin: 26px 0 10px; font-size: 16px;
 /* Cronograma */
 .filters { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
 .filters input[type="search"] { flex: 1 1 220px; }
+.baseline-manager {
+  display: grid; grid-template-columns: 1fr auto; gap: 8px 18px;
+  background: #fff; border: 1px solid var(--borda); border-radius: 10px;
+  padding: 14px 18px; margin: 12px 0;
+}
+.baseline-manager h3 { margin: 0 0 4px; }
+.baseline-manager p { margin: 0; }
+.baseline-manager ol { grid-column: 1 / -1; margin: 4px 0 0; padding-left: 24px; }
+.baseline-manager li { padding: 5px 0; }
+.baseline-manager li span { display: block; color: var(--cinza); font-size: 13px; }
+.baseline-manager details { margin-top: 5px; font-size: 13px; }
+.baseline-manager details ol { margin-top: 4px; }
+.baseline-current { color: var(--verde-escuro) !important; font-weight: 700; }
 .table-wrap { overflow-x: auto; background: #fff; border: 1px solid var(--borda); border-radius: 10px; }
 table.schedule { border-collapse: collapse; width: 100%; font-size: 14px; min-width: 820px; }
 table.schedule th {
@@ -241,6 +254,8 @@ table.schedule .num, table.schedule th.num { text-align: right; }
   .gantt-months .gantt-label { display: none; }
   .card-value { font-size: 24px; }
   .detail dl { grid-template-columns: 1fr; }
+  .baseline-manager { grid-template-columns: 1fr; }
+  .baseline-manager ol { grid-column: 1; }
 }
 
 /* ==================== Fase B ==================== */
