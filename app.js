@@ -941,6 +941,38 @@ function computeMetrics(model, opts) {
   };
 }
 
+function computeEvmMetrics(metrics) {
+  if (!metrics || !metrics.hasBaseline || !metrics.totalDurationH ||
+      metrics.plannedPct === null || metrics.plannedPct === undefined ||
+      metrics.realPct === null || metrics.realPct === undefined) {
+    return { available: false };
+  }
+  var bac = metrics.totalDurationH;
+  var vp = bac * metrics.plannedPct / 100;
+  var va = bac * metrics.realPct / 100;
+  var spi = vp > 0 ? va / vp : null;
+  var forecastDate = null;
+  if (spi > 0 && metrics.inicioBaseline && metrics.entregaBaseline) {
+    var totalWD = countWeekdays(metrics.inicioBaseline, metrics.entregaBaseline);
+    var elapsedWD = Math.min(
+      countWeekdays(metrics.inicioBaseline, metrics.statusDate), totalWD);
+    var remainingWD = Math.max(0, totalWD - elapsedWD);
+    forecastDate = addWorkingDays(metrics.statusDate, remainingWD / spi);
+  }
+  return {
+    available: true,
+    vp: vp,
+    va: va,
+    scheduleVariance: va - vp,
+    scheduleVariancePct: vp > 0 ? ((va - vp) / vp) * 100 : null,
+    spi: spi,
+    light: spi === null ? null
+      : spi >= 0.95 ? 'green'
+      : spi >= 0.85 ? 'yellow' : 'red',
+    forecastDate: forecastDate
+  };
+}
+
 /* ============================ Fase B — helpers ============================
  * Controle semanal (modelos Lyon/Santos Brasil). Funções puras, testáveis
  * em Node; as regras reproduzem as fórmulas dos modelos (ver estudo).
@@ -973,6 +1005,12 @@ function fmtMoney(v) {
   if (v === null || v === undefined || v === '' || isNaN(v)) return '—';
   return 'R$ ' + Number(v).toLocaleString('pt-BR',
     { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function fmtHours(v, signed) {
+  if (v === null || v === undefined || isNaN(v)) return '—';
+  var value = Number(v).toFixed(1);
+  if (signed && v > 0) value = '+' + value;
+  return value.replace('.', ',') + ' h';
 }
 
 /* Catálogo oficial de causas de desvio (aba AUXILIAR do Relatório Semanal) */
@@ -2471,6 +2509,7 @@ function renderBarChartSVG(pairs) {
 /* ==================== Aba One Page (principal) ==================== */
 function renderOnePage(model, metrics, entries) {
   var m = metrics, e = entries;
+  var evm = computeEvmMetrics(m);
   var wk = weekKeyOf(m.statusDate);
   var week = getWeek(e, wk);
   var win = fortnightWindow(m.statusDate);
@@ -2536,6 +2575,37 @@ function renderOnePage(model, metrics, entries) {
         '<br>CapEx orçado ' + fmtMoney(econ.capexOrcado) + ' · forecast ' + fmtMoney(econ.capexForecast) + '</small>'
       : '<span class="card-value">—</span><small>não lançado — preencha em "Dados da semana e do projeto" abaixo</small>') +
     '</div></div>';
+
+  h += '<section class="evm-block"><h3>Indicadores de valor agregado (EVM)</h3>';
+  if (evm.available) {
+    var evmLight = evm.light
+      ? '<span class="evm-light evm-' + evm.light + '">' +
+        (evm.light === 'green' ? 'Verde' : evm.light === 'yellow' ? 'Amarelo' : 'Vermelho') +
+        '</span>'
+      : '—';
+    h += '<div class="cards evm-grid">' +
+      '<div class="card"><span class="card-title">VP · valor planejado</span>' +
+      '<span class="card-value">' + fmtHours(evm.vp) + '</span></div>' +
+      '<div class="card"><span class="card-title">VA · valor agregado</span>' +
+      '<span class="card-value">' + fmtHours(evm.va) + '</span></div>' +
+      '<div class="card"><span class="card-title">Variação de prazo · VA − VP</span>' +
+      '<span class="card-value">' + fmtHours(evm.scheduleVariance, true) + '</span>' +
+      '<small>' + fmtPct(evm.scheduleVariancePct) + ' do VP</small></div>' +
+      '<div class="card"><span class="card-title">IDP · índice de desempenho de prazo</span>' +
+      '<span class="card-value">' + (evm.spi === null ? '—' : evm.spi.toFixed(2).replace('.', ',')) +
+      '</span><small>' + evmLight + ' · verde ≥ 0,95; amarelo ≥ 0,85 e &lt; 0,95; vermelho &lt; 0,85</small></div>' +
+      '<div class="card"><span class="card-title">Término projetado</span>' +
+      '<span class="card-value">' + fmtDate(evm.forecastDate) + '</span>' +
+      '<small>Estimativa pelo IDP; não é dado lançado</small></div>' +
+      '<div class="card"><span class="card-title">Custo</span>' +
+      '<span class="card-value">custo real não lançado</span></div></div>' +
+      '<p class="muted evm-note">Unidade de VP/VA: horas planejadas do cronograma, ponderadas pela duração das atividades. ' +
+      'O importador não fornece custo real; avanço econômico lançado à parte não é usado neste cálculo.</p>';
+  } else {
+    h += '<p class="muted">Indicadores indisponíveis: é necessária uma baseline vigente completa e duração planejada.</p>' +
+      '<p class="muted evm-note">Custo real não lançado.</p>';
+  }
+  h += '</section>';
 
   // Bloco 4 — Curva S mini
   h += '<h3>Curva S</h3>' + renderCurveFull(model, m, e.reprog, { mini: true });
@@ -4186,6 +4256,7 @@ if (typeof module !== 'undefined' && module.exports) {
     addWorkingDays: addWorkingDays,
     renderPanel: renderPanel,
     renderScheduleTable: renderScheduleTable,
+    computeEvmMetrics: computeEvmMetrics,
     /* Fase B */
     psStatus: psStatus,
     farolFisico: farolFisico,

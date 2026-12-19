@@ -165,10 +165,66 @@ console.log('=== Arquivo de validação — disciplinas, curva e One Page ===');
   entries.economico.plan = 200000; entries.economico.real = 163600; // ader. eco 0,82
   const opHtml2 = app.renderOnePage(model, m, entries);
   check('One Page com econômico: PFM 2 (fís 0,80 × eco 0,82)', opHtml2.includes('pfm-2'), true);
+  const evmBlock = opHtml2.split('<section class="evm-block">')[1].split('</section>')[0];
+  check('One Page mostra o bloco EVM calculado', !!evmBlock, true);
+  check('obra de validação: VP calculado (440 h × 27,27% = 120 h)',
+    evmBlock.includes('120,0 h'), true);
+  check('obra de validação: VA calculado (440 h × 21,82% = 96 h)',
+    evmBlock.includes('96,0 h'), true);
+  check('obra de validação: variação de prazo = −24 h / −20%',
+    evmBlock.includes('-24,0 h') && evmBlock.includes('-20,0% do VP'), true);
+  check('obra de validação: IDP = 0,80 e farol vermelho',
+    evmBlock.includes('0,80') && evmBlock.includes('evm-red'), true);
+  check('obra de validação: término estimado em 13/04/2027',
+    evmBlock.includes('13/04/2027') && evmBlock.includes('Estimativa pelo IDP'), true);
+  check('EVM não tem campos digitáveis', evmBlock.includes('<input'), false);
+  check('sem custo real: mostra não lançado sem exibir IDC',
+    evmBlock.includes('custo real não lançado') && evmBlock.includes('IDC'), false);
   const histHtml = app.renderHistogramaTab(model, m, entries);
   check('Histogramas: MOD/MOI/EQUIP + Terceirizada',
     histHtml.includes('Mão de Obra Direta (MOD)') &&
     histHtml.includes('Terceirizada (Sub-Contratada)'), true);
+}
+
+console.log('=== EVM — cálculo em horas planejadas e farol do IDP ===');
+{
+  const evm = app.computeEvmMetrics({
+    hasBaseline: true,
+    totalDurationH: 100,
+    plannedPct: 50,
+    realPct: 44,
+    statusDate: D('2027-01-08'),
+    inicioBaseline: D('2027-01-04'),
+    entregaBaseline: D('2027-01-15')
+  });
+  check('VP: 50% de 100 horas planejadas', evm.vp, 50);
+  check('VA: 44% de 100 horas planejadas', evm.va, 44);
+  check('variação de prazo: VA − VP', evm.scheduleVariance, -6);
+  check('variação de prazo percentual: −6 / 50', evm.scheduleVariancePct, -12);
+  check('IDP: VA / VP', evm.spi, 0.88);
+  check('IDP 0,88 recebe farol amarelo', evm.light, 'yellow');
+  check('término: 5 dias úteis restantes / IDP 0,88',
+    app.dateToISO(evm.forecastDate), '2027-01-18');
+  check('limiar 0,95 pertence ao farol verde',
+    app.computeEvmMetrics({
+      hasBaseline: true, totalDurationH: 100, plannedPct: 100, realPct: 95
+    }).light, 'green');
+  check('limiar 0,85 pertence ao farol amarelo',
+    app.computeEvmMetrics({
+      hasBaseline: true, totalDurationH: 100, plannedPct: 100, realPct: 85
+    }).light, 'yellow');
+  check('abaixo de 0,85 recebe farol vermelho',
+    app.computeEvmMetrics({
+      hasBaseline: true, totalDurationH: 100, plannedPct: 100, realPct: 84.9
+    }).light, 'red');
+  check('VP zero não produz IDP nem percentual indefinidos',
+    app.computeEvmMetrics({
+      hasBaseline: true, totalDurationH: 100, plannedPct: 0, realPct: 0
+    }).spi, null);
+  check('baseline parcial não habilita valor agregado',
+    app.computeEvmMetrics({
+      hasBaseline: false, totalDurationH: 100, plannedPct: 50, realPct: 44
+    }).available, false);
 }
 
 console.log('=== Plano de ação vivo — persistência entre semanas ===');

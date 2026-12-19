@@ -336,6 +336,12 @@ table.schedule .num, table.schedule th.num { text-align: right; }
 .op-pfm small { display: block; margin-top: 4px; color: var(--cinza); max-width: 130px; }
 .op-farol { margin-top: 8px; }
 .op-table { font-size: 13px; }
+.evm-grid { margin-top: 8px; }
+.evm-light { display: inline-block; padding: 2px 8px; border-radius: 999px; font-weight: 700; }
+.evm-green { background: #e2efd9; color: #375623; }
+.evm-yellow { background: #fff2cc; color: #7f6000; }
+.evm-red { background: #fde3e3; color: #a10000; }
+.evm-note { margin: 8px 0; font-size: 12px; }
 .op-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 28px; }
 @media (max-width: 760px) { .op-cols { grid-template-columns: 1fr; } }
 .op-list { margin: 6px 0; padding-left: 18px; }

@@ -59,7 +59,9 @@ Ao importar, o app abre na **One Page**. São 9 abas:
   progresso calculado da aderência física mensal, completude semanal do RDO ou desvio
   físico dentro da tolerância; o farol usa uma regra única: verde ≥ 90% do alvo,
   amarelo ≥ 70% e < 90%, vermelho < 70%; sem metas, a faixa não é exibida,
-  prazo, avanço econômico/CapEx, Curva S resumida, principais marcos (data base ×
+  prazo, avanço econômico/CapEx, indicadores EVM (VP, VA, variação de prazo, IDP e
+  término projetado) calculados sobre as horas planejadas da baseline vigente,
+  Curva S resumida, principais marcos (data base ×
   tendência × real, farol de ±3 dias), resumo por disciplina (**tabela manual editável**
   da semana: disciplina/frente, % prev. e % real lançados, desvio e farol calculados pela
   regra PS e a coluna **Ação** — é o resumo curado do relatório, distinto da análise por
@@ -68,6 +70,14 @@ Ao importar, o app abre na **One Page**. São 9 abas:
   programação dos próximos 15 dias (com farol de risco) e rodapé (elaborado por/revisão).
   O botão **Imprimir One Page** gera o relatório semanal de 1 página (a impressão mostra
   só a One Page, com os valores — os campos de edição não imprimem).
+- **EVM da One Page:** VP = percentual planejado × duração total planejada; VA =
+  percentual realizado × duração total planejada; a unidade é **horas planejadas**
+  (não moeda). A variação percentual é (VA − VP) / VP. IDP = VA / VP, com regra
+  única: **verde ≥ 0,95; amarelo ≥ 0,85 e < 0,95; vermelho < 0,85**. O término
+  projetado aplica o IDP aos dias úteis restantes da baseline e é sempre rotulado
+  como estimativa. O importador não popula custo real nem orçamento por atividade;
+  por isso o bloco informa **custo real não lançado** e não calcula IDC. O avanço
+  econômico semanal manual não é tratado como custo real do cronograma.
 - **Diário (RDO do dia):** o registro diário da obra (ver seção própria abaixo) — o fato
   nasce no dia e a semana é consolidação: clima do dia (mm + condição + praticável),
   efetivo e equipamentos do dia (programado × realizado), atividades do dia (com
