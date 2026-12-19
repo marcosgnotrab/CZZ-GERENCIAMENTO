@@ -50,6 +50,10 @@ Ao importar, o app abre na **One Page**. São 9 abas:
 - **One Page (principal):** todos os dashboards em uma página, nos 16 blocos do estudo
   dos modelos: cabeçalho (projeto, contrato, semana, data), farol **PFM** (Matriz PFM da
   Base e Matriz: aderência física × econômica → nota 1–5), avanço físico com farol,
+  faixa superior de **metas OKR da obra** (até 4, configuradas em Dados do projeto),
+  progresso calculado da aderência física mensal, completude semanal do RDO ou desvio
+  físico dentro da tolerância; o farol usa uma regra única: verde ≥ 90% do alvo,
+  amarelo ≥ 70% e < 90%, vermelho < 70%; sem metas, a faixa não é exibida,
   prazo, avanço econômico/CapEx, Curva S resumida, principais marcos (data base ×
   tendência × real, farol de ±3 dias), resumo por disciplina (**tabela manual editável**
   da semana: disciplina/frente, % prev. e % real lançados, desvio e farol calculados pela
@@ -285,11 +289,13 @@ formulário vazio, valem as regras do arquivo (contratual 26/03/2027, status
 22/01/2027); o round-trip de exportar/importar JSON preserva os 6 campos.
 
 `node test/test-correcoes-onepage.js` — correções da One Page e fonte única
-(76 verificações): recursos/clima/SSMA como lançamento único entre bloco e
-grade/painel, programação de 15 dias com atividades manuais, contrato travado
-da Etapa 1 e o Resumo por disciplina manual (desvio e farol calculados).
+(95 verificações):
+recursos/clima/SSMA como lançamento único entre bloco e grade/painel, programação
+de 15 dias com atividades manuais, contrato travado da Etapa 1, Resumo por
+disciplina manual e metas OKR com progresso/farol calculados e faixa ausente sem
+metas configuradas.
 
-`node test/test-diario.js` — Diário de Obras (77 verificações): normalização de
+`node test/test-diario.js` — Diário de Obras (84 verificações): normalização de
 JSON antigo (sem `dias`; clima legado simples → objeto), clima do Diário na
 mesma fonte da One Page (mm + total + praticável), realizado semanal somado
 dos dias com a grade travada × comportamento antigo sem Diário, ocorrência da
