@@ -1028,6 +1028,49 @@ function acaoCounters(acoes) {
   return c;
 }
 
+/* Ações vivas dos desvios: ficam no registro da obra, não no bucket semanal.
+ * Mantemos as ações legadas da aba Pendências no mesmo array para preservar
+ * JSONs e fluxos existentes; os registros novos são identificados por `id`. */
+function isWeeklyPlanAction(action) {
+  return !!action && (Object.prototype.hasOwnProperty.call(action, 'id') ||
+    Object.prototype.hasOwnProperty.call(action, 'texto') ||
+    Object.prototype.hasOwnProperty.call(action, 'origem'));
+}
+function createWeeklyAction(texto, responsavel, prazo, origem) {
+  return {
+    id: 'acao-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2),
+    texto: String(texto || '').trim(),
+    responsavel: String(responsavel || '').trim(),
+    prazo: String(prazo || ''),
+    origem: String(origem || ''),
+    status: 'aberta',
+    concluidaEm: ''
+  };
+}
+function normalizeWeeklyActions(actions) {
+  if (!Array.isArray(actions)) return [];
+  return actions.map(function (action) {
+    if (!isWeeklyPlanAction(action)) return action;
+    action = action || {};
+    return {
+      id: String(action.id || ('acao-' + Date.now().toString(36) +
+        '-' + Math.random().toString(36).slice(2))),
+      texto: String(action.texto || ''),
+      responsavel: String(action.responsavel || ''),
+      prazo: String(action.prazo || ''),
+      origem: String(action.origem || ''),
+      status: action.status === 'concluida' ? 'concluida' : 'aberta',
+      concluidaEm: String(action.concluidaEm || '')
+    };
+  });
+}
+function completeWeeklyAction(action, concluidaEm) {
+  if (!isWeeklyPlanAction(action) || action.status === 'concluida') return action;
+  action.status = 'concluida';
+  action.concluidaEm = String(concluidaEm || '');
+  return action;
+}
+
 /* Matriz PFM (Base e Matriz): nota 1–5 por lookup bidimensional
  * (linha = aderência econômica, coluna = aderência física; MATCH aproximado
  * sobre aderências arredondadas a 2 casas, como o =ROUND do Portfólio).
@@ -1363,7 +1406,7 @@ function normalizeEntries(e) {
   base.rev = e.rev || 0;
   base.weeks = e.weeks || {};
   base.pendencias = e.pendencias || [];
-  base.acoes = e.acoes || [];
+  base.acoes = normalizeWeeklyActions(e.acoes);
   base.desvios = e.desvios || {};
   base.riscos = e.riscos || {};
   base.marcosTendencia = e.marcosTendencia || {};
@@ -2328,13 +2371,39 @@ function renderOnePage(model, metrics, entries) {
       (String(o.horasParadas) !== ''
         ? ' — ' + String(o.horasParadas).replace('.', ',') + ' h de paralisação' : '');
   });
-  var counters = acaoCounters(e.acoes);
-  var acoesTop = e.acoes.slice(0, 5).map(function (a) {
+  var acoesLegadas = e.acoes.filter(function (a) { return !isWeeklyPlanAction(a); });
+  var counters = acaoCounters(acoesLegadas);
+  var acoesTop = acoesLegadas.slice(0, 5).map(function (a) {
     var st = acaoStatus(a);
     return '<tr><td>' + esc(a.acao) + '</td><td>' + esc(a.responsavel || '') + '</td>' +
       '<td>' + (st ? farolChip(st === 'No prazo' ? { key: 'ok', label: st }
         : st === 'Concluída' ? { key: 'concluido', label: st }
         : st === 'Atrasada' ? { key: 'atrasado', label: st } : { key: 'ok', label: st }) : '—') + '</td></tr>';
+  }).join('');
+  var liveActions = e.acoes.map(function (action, idx) {
+    return { action: action, idx: idx };
+  }).filter(function (item) { return isWeeklyPlanAction(item.action); });
+  var liveOpen = liveActions.filter(function (item) {
+    return item.action.status === 'aberta';
+  });
+  var liveDone = liveActions.filter(function (item) {
+    return item.action.status === 'concluida';
+  });
+  var statusISO = dateToISO(m.statusDate);
+  var liveRows = liveOpen.map(function (item) {
+    var action = item.action;
+    var overdue = action.prazo && action.prazo < statusISO;
+    return '<li class="live-action-row"><div><strong>' + esc(action.texto) + '</strong>' +
+      (overdue ? ' <span class="seal seal-warn">VENCIDA</span>' : '') +
+      '<small>Responsável: ' + esc(action.responsavel || '—') +
+      ' · Prazo: ' + fmtDate(isoToDate(action.prazo)) +
+      ' · Origem: ' + fmtDate(isoToDate(action.origem)) + '</small></div>' +
+      '<button type="button" class="btn-mini no-print" data-action="complete-live-acao" data-idx="' +
+      item.idx + '">Marcar concluída</button></li>';
+  }).join('');
+  var liveHistory = liveDone.map(function (item) {
+    return '<li><strong>' + esc(item.action.texto) + '</strong> — concluída em ' +
+      fmtDate(isoToDate(item.action.concluidaEm)) + '</li>';
   }).join('');
   h += '<div class="op-cols"><div><h3>Pontos de atenção</h3>' +
     ((week.pontos.length || autoPontos.length || ocorrPontos.length)
@@ -2350,6 +2419,19 @@ function renderOnePage(model, metrics, entries) {
     '<span class="cnt">total ' + counters.total + '</span></p>' +
     (acoesTop ? '<table class="schedule op-table"><tbody>' + acoesTop + '</tbody></table>'
       : '<p class="muted">Nenhuma ação cadastrada — aba Pendências.</p>') +
+    '<h4>Ações abertas dos desvios</h4>' +
+    '<ul class="live-action-list" data-live-acao-open-list>' +
+    (liveRows || '<li class="muted">Nenhuma ação aberta.</li>') + '</ul>' +
+    '<div class="live-action-form no-print">' +
+    '<label>Ação<input type="text" data-live-acao="texto" required></label>' +
+    '<label>Responsável<input type="text" data-live-acao="responsavel" required></label>' +
+    '<label>Prazo<input type="date" data-live-acao="prazo" required></label>' +
+    '<button type="button" class="btn-secondary" data-action="add-live-acao">Adicionar ação</button>' +
+    '<p class="error live-action-error" data-live-acao-error role="alert" hidden>' +
+    'Preencha ação, responsável e prazo.</p></div>' +
+    '<details class="live-action-history"><summary>Histórico de ações concluídas (' +
+    liveDone.length + ')</summary><ul>' +
+    (liveHistory || '<li class="muted">Nenhuma ação concluída.</li>') + '</ul></details>' +
     '</div></div>';
 
   // Blocos 11 + 12 — Recursos e clima (FONTE ÚNICA: os valores são os
@@ -2671,8 +2753,12 @@ function renderPendenciasTab(model, metrics, entries) {
     '</tbody></table></div>' +
     '<p><button type="button" class="btn-secondary" data-action="add-pend">Adicionar pendência</button></p>';
 
-  var counters = acaoCounters(e.acoes);
-  var arows = e.acoes.map(function (a, i) {
+  var acoesLegadas = e.acoes.map(function (acao, idx) {
+    return { acao: acao, idx: idx };
+  }).filter(function (item) { return !isWeeklyPlanAction(item.acao); });
+  var counters = acaoCounters(acoesLegadas.map(function (item) { return item.acao; }));
+  var arows = acoesLegadas.map(function (item) {
+    var a = item.acao, i = item.idx;
     var st = acaoStatus(a);
     var chip = st === 'Atrasada' ? farolChip({ key: 'atrasado', label: st })
       : st === 'Concluída' ? farolChip({ key: 'concluido', label: st })
@@ -3481,7 +3567,24 @@ function initApp() {
     if (!action) return;
     var idx = +t.getAttribute('data-idx');
     var wk = currentWeek();
-    if (action === 'add-pend') {
+    if (action === 'add-live-acao') {
+      var liveForm = appScreen.querySelector('.live-action-form');
+      var liveText = liveForm.querySelector('[data-live-acao="texto"]');
+      var liveOwner = liveForm.querySelector('[data-live-acao="responsavel"]');
+      var liveDue = liveForm.querySelector('[data-live-acao="prazo"]');
+      var liveError = liveForm.querySelector('[data-live-acao-error]');
+      if (!liveText.value.trim() || !liveOwner.value.trim() || !liveDue.value) {
+        liveError.hidden = false;
+        if (!liveText.value.trim()) liveText.focus();
+        else if (!liveOwner.value.trim()) liveOwner.focus();
+        else liveDue.focus();
+        return;
+      }
+      state.entries.acoes.push(createWeeklyAction(
+        liveText.value, liveOwner.value, liveDue.value, dateToISO(state.statusDate)));
+    } else if (action === 'complete-live-acao') {
+      completeWeeklyAction(state.entries.acoes[idx], dateToISO(state.statusDate));
+    } else if (action === 'add-pend') {
       state.entries.pendencias.push({ tema: '', prazo: '', status: 'Aberta', anotacao: '' });
     } else if (action === 'del-pend') {
       state.entries.pendencias.splice(idx, 1);
@@ -3819,6 +3922,9 @@ if (typeof module !== 'undefined' && module.exports) {
     farolFisico: farolFisico,
     acaoStatus: acaoStatus,
     acaoCounters: acaoCounters,
+    isWeeklyPlanAction: isWeeklyPlanAction,
+    createWeeklyAction: createWeeklyAction,
+    completeWeeklyAction: completeWeeklyAction,
     pfmNote: pfmNote,
     PFM_LABELS: PFM_LABELS,
     CAUSAS_DESVIO: CAUSAS_DESVIO,

@@ -171,6 +171,39 @@ console.log('=== Arquivo de validação — disciplinas, curva e One Page ===');
     histHtml.includes('Terceirizada (Sub-Contratada)'), true);
 }
 
+console.log('=== Plano de ação vivo — persistência entre semanas ===');
+{
+  const entries = app.emptyEntries();
+  const model = app.parseScheduleFile(validacao, 'obra-exemplo-validacao-fase-a.xml');
+  const criadaEm = '2027-01-22';
+  const acao = app.createWeeklyAction(
+    'Liberar frente de concretagem', 'Ana Souza', '2027-01-23', criadaEm);
+  entries.acoes.push(acao);
+  const metrics = app.computeMetrics(model, { statusDate: D(criadaEm) });
+  const semanaSeguinte = Object.assign({}, metrics, { statusDate: D('2027-01-29') });
+  let op = app.renderOnePage(model, semanaSeguinte, entries);
+  check('ação mantém ID, origem e status aberto',
+    !!acao.id && acao.origem === criadaEm && acao.status === 'aberta', true);
+  check('ação da semana anterior aparece na lista aberta da One Page seguinte',
+    op.includes('data-live-acao-open-list') && op.includes('Liberar frente de concretagem'), true);
+  check('ação com prazo anterior à data de status recebe selo VENCIDA',
+    op.includes('seal seal-warn">VENCIDA</span>'), true);
+  const restored = app.normalizeEntries(JSON.parse(JSON.stringify(entries)));
+  check('round-trip mantém a ação e a data de origem',
+    restored.acoes[0].origem, criadaEm);
+  check('round-trip mantém prazo e responsável',
+    restored.acoes[0].prazo + '|' + restored.acoes[0].responsavel, '2027-01-23|Ana Souza');
+  app.completeWeeklyAction(restored.acoes[0], '2027-01-29');
+  op = app.renderOnePage(model, semanaSeguinte, restored);
+  const openList = op.split('<ul class="live-action-list" data-live-acao-open-list>')[1]
+    .split('</ul>')[0];
+  check('ação concluída sai da lista de abertas', openList.includes('Liberar frente de concretagem'), false);
+  check('ação concluída permanece no histórico com data de conclusão',
+    op.includes('Liberar frente de concretagem') &&
+    restored.acoes[0].status === 'concluida' &&
+    restored.acoes[0].concluidaEm === '2027-01-29', true);
+}
+
 console.log('=== Lançamentos — histogramas (SUMIFS) e persistência ===');
 {
   const e = app.emptyEntries();
