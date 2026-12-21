@@ -307,6 +307,9 @@ table.schedule .num, table.schedule th.num { text-align: right; }
 .op-head { display: flex; justify-content: space-between; align-items: flex-start;
   gap: 16px; flex-wrap: wrap; }
 .op-head h2 { margin: 0 0 4px; }
+.risk-seal { display: inline-block; padding: 1px 7px; border-radius: 999px;
+  background: #f3ede0; color: var(--dourado-escuro); font-size: 12px; font-weight: 700;
+  white-space: nowrap; }
 .okr-strip {
   margin: 12px 0 18px; padding: 14px 16px;
   border: 1px solid var(--borda); border-radius: 10px; background: #fff;

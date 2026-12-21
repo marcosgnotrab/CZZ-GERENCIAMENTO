@@ -1394,7 +1394,8 @@ function saveProjetoDraft(p) {
  * navegador (localStorage), por projeto. Exportação/importação em JSON.
  * Estrutura: { v, projeto{6 campos da Etapa 1}, okrs[], meta, economico, rev,
  *   weeks{ 'AAAA-MM-DD': {...} },
- *   pendencias[], acoes[], desvios{uid}, riscos{uid}, marcosTendencia{uid},
+ *   pendencias[], acoes[], desvios{uid}, riscos{uid}, riscosQuinzena{periodo},
+ *   marcosTendencia{uid},
  *   recursos{uid}, reprog{finishDate, points{}}, subcontratadas[], fotos[],
  *   progManual[]{nome, inicio, fim, recurso, risco} }
  */
@@ -1526,6 +1527,7 @@ function emptyEntries() {
     meta: { contrato: '', contratada: '', etapa: '', responsavel: '' },
     economico: { plan: null, real: null, capexOrcado: null, capexForecast: null },
     rev: 0, weeks: {}, pendencias: [], acoes: [], desvios: {}, riscos: {},
+    riscosQuinzena: {},
     marcosTendencia: {}, recursos: {},
     reprog: { finishDate: '', points: {} },
     subcontratadas: [], fotos: [], progManual: [],
@@ -1641,6 +1643,47 @@ function normalizeProgManual(list) {
     };
   });
 }
+function emptyRiscoQuinzena() {
+  return { descricao: '', tipo: 'ameaca', impacto: 'prazo', resposta: '' };
+}
+function normalizeRiscosQuinzena(periodos) {
+  if (!periodos || typeof periodos !== 'object' || Array.isArray(periodos)) return {};
+  var normalized = {};
+  Object.keys(periodos).forEach(function (periodo) {
+    if (!Array.isArray(periodos[periodo])) return;
+    normalized[periodo] = periodos[periodo].map(function (risco) {
+      risco = risco && typeof risco === 'object' ? risco : {};
+      return {
+        descricao: String(risco.descricao || ''),
+        tipo: risco.tipo === 'oportunidade' ? 'oportunidade' : 'ameaca',
+        impacto: ['prazo', 'custo', 'qualidade'].indexOf(risco.impacto) >= 0
+          ? risco.impacto : 'prazo',
+        resposta: String(risco.resposta || '')
+      };
+    });
+  });
+  return normalized;
+}
+function fortnightRiskPeriod(date) {
+  var year = date.getUTCFullYear(), month = date.getUTCMonth();
+  var start = new Date(Date.UTC(year, month, date.getUTCDate() <= 15 ? 1 : 16));
+  var end = new Date(Date.UTC(year, month,
+    date.getUTCDate() <= 15 ? 15 : new Date(Date.UTC(year, month + 1, 0)).getUTCDate()));
+  return { start: start, end: end };
+}
+function getFortnightRisks(entries, statusDate) {
+  var periodo = dateToISO(fortnightRiskPeriod(statusDate).start);
+  if (!entries.riscosQuinzena) entries.riscosQuinzena = {};
+  if (!Array.isArray(entries.riscosQuinzena[periodo])) {
+    entries.riscosQuinzena[periodo] = [];
+  }
+  return entries.riscosQuinzena[periodo];
+}
+function activeThreatCount(entries, statusDate) {
+  return getFortnightRisks(entries, statusDate).filter(function (risco) {
+    return risco.tipo === 'ameaca' && risco.descricao.trim();
+  }).length;
+}
 function normalizeEntries(e) {
   var base = emptyEntries();
   if (!e || typeof e !== 'object') return base;
@@ -1653,6 +1696,7 @@ function normalizeEntries(e) {
   base.acoes = normalizeWeeklyActions(e.acoes);
   base.desvios = e.desvios || {};
   base.riscos = e.riscos || {};
+  base.riscosQuinzena = normalizeRiscosQuinzena(e.riscosQuinzena);
   base.marcosTendencia = e.marcosTendencia || {};
   base.recursos = e.recursos || {};
   base.reprog = Object.assign(base.reprog, e.reprog || {});
@@ -2513,6 +2557,7 @@ function renderOnePage(model, metrics, entries) {
   var wk = weekKeyOf(m.statusDate);
   var week = getWeek(e, wk);
   var win = fortnightWindow(m.statusDate);
+  var activeThreats = activeThreatCount(e, m.statusDate);
   var weekNo = weekNumberAt(m.inicioProjeto, m.statusDate);
   var econ = e.economico;
   var econAder = (econ.plan && econ.real !== null && econ.real !== undefined && econ.plan > 0)
@@ -2544,6 +2589,8 @@ function renderOnePage(model, metrics, entries) {
     'Início da obra: ' + fmtDate(isoToDate(pj.inicioObra) || m.inicioProjeto) +
     ' · Término da obra: ' + fmtDate(isoToDate(pj.terminoObra) || m.contractualDate) +
     ' · Data: ' + fmtDate(m.statusDate) +
+    (activeThreats ? ' · <span class="risk-seal">' + activeThreats + ' ' +
+      (activeThreats === 1 ? 'risco' : 'riscos') + ' na quinzena</span>' : '') +
     ' · Atualizado em ' + fmtDate(new Date()) +
     ' · Diário: ' + compOP.lancados + ' de ' + compOP.total + ' dias lançados</p></div>' +
     (pfm !== null
@@ -3446,6 +3493,8 @@ function renderDiarioTab(model, metrics, entries, diaISO) {
 function renderQuinzenalTab(model, metrics, entries, view) {
   var m = metrics, e = entries;
   var win = fortnightWindow(m.statusDate);
+  var risks = getFortnightRisks(e, m.statusDate);
+  var riskPeriod = fortnightRiskPeriod(m.statusDate);
   var byUid = {};
   model.activities.forEach(function (a) { byUid[a.uid] = a; });
   var inWin = {};
@@ -3541,12 +3590,40 @@ function renderQuinzenalTab(model, metrics, entries, view) {
       '<td><button type="button" class="btn-mini" data-action="del-manual" data-idx="' + i +
       '">excluir</button></td></tr>';
   }).join('');
+  var riskRows = risks.map(function (risk, i) {
+    return '<tr>' +
+      '<td><input type="text" class="mini-input wide" data-period-risk-field="descricao" ' +
+      'data-idx="' + i + '" value="' + esc(risk.descricao) + '" placeholder="Descreva a incerteza"></td>' +
+      '<td><select class="mini-input" data-period-risk-field="tipo" data-idx="' + i + '">' +
+      '<option value="ameaca"' + (risk.tipo === 'ameaca' ? ' selected' : '') + '>Ameaça</option>' +
+      '<option value="oportunidade"' + (risk.tipo === 'oportunidade' ? ' selected' : '') +
+      '>Oportunidade</option></select></td>' +
+      '<td><select class="mini-input" data-period-risk-field="impacto" data-idx="' + i + '">' +
+      ['prazo', 'custo', 'qualidade'].map(function (impacto) {
+        return '<option value="' + impacto + '"' + (risk.impacto === impacto ? ' selected' : '') +
+          '>' + impacto.charAt(0).toUpperCase() + impacto.slice(1) + '</option>';
+      }).join('') + '</select></td>' +
+      '<td><input type="text" class="mini-input wide" data-period-risk-field="resposta" ' +
+      'data-idx="' + i + '" value="' + esc(risk.resposta) + '" placeholder="Resposta combinada"></td>' +
+      '<td><button type="button" class="btn-mini" data-action="del-period-risk" data-idx="' +
+      i + '">excluir</button></td></tr>';
+  }).join('');
   return '<h2>Programação Quinzenal — horizonte de 15 dias</h2>' +
     '<p class="muted">Horizonte de 15 dias (' + fmtDate(win.start) + ' a ' + fmtDate(win.end) +
     '): semana atual (' + fmtDate(win.start) + ' a ' + fmtDate(addDays(win.mid, -1)) +
     ') e os 8 dias seguintes. ' +
     'Barra clara = programado (baseline); barra verde = período atual com o % real preenchido; ' +
     'barra sálvia = atividade manual; linha tracejada = data de status.</p>' +
+    '<h3>Riscos e oportunidades da quinzena (' + fmtDate(riskPeriod.start) + ' a ' +
+    fmtDate(riskPeriod.end) + ')</h3>' +
+    '<p class="muted">Incertezas futuras com resposta planejada. Desvios já ocorridos ' +
+    'continuam registrados separadamente em Previsto × Realizado e Desvio.</p>' +
+    '<div class="table-wrap"><table class="schedule"><thead><tr><th>Descrição</th><th>Tipo</th>' +
+    '<th>Impacto</th><th>Resposta combinada</th><th></th></tr></thead><tbody>' +
+    (riskRows || '<tr><td colspan="5" class="muted center">Nenhum risco ou oportunidade lançado nesta quinzena.</td></tr>') +
+    '</tbody></table></div>' +
+    '<p><button type="button" class="btn-secondary" data-action="add-period-risk">' +
+    'Adicionar risco ou oportunidade</button></p>' +
     '<div class="table-wrap"><table class="schedule quinzenal"><thead><tr><th>EAP</th><th>Tarefa</th>' +
     '<th>Recursos</th><th class="q-track-cell"><div class="q-track q-head">' + dayHead +
     '<div class="q-status" style="left:' + statusPct.toFixed(2) + '%"></div></div></th></tr></thead>' +
@@ -3852,6 +3929,13 @@ function initApp() {
       if (mi) mi[mf] = t.value;
       return saveAndRender();
     }
+    var periodRiskField = t.getAttribute('data-period-risk-field');
+    if (periodRiskField) {
+      var periodRisk = getFortnightRisks(state.entries, state.statusDate)
+        [+t.getAttribute('data-idx')];
+      if (periodRisk) periodRisk[periodRiskField] = t.value;
+      return saveAndRender();
+    }
     var df = t.getAttribute('data-disc-field');
     if (df) {
       var dr = wk.resumoDisc[+t.getAttribute('data-idx')];
@@ -3941,6 +4025,10 @@ function initApp() {
       });
     } else if (action === 'del-manual') {
       state.entries.progManual.splice(idx, 1);
+    } else if (action === 'add-period-risk') {
+      getFortnightRisks(state.entries, state.statusDate).push(emptyRiscoQuinzena());
+    } else if (action === 'del-period-risk') {
+      getFortnightRisks(state.entries, state.statusDate).splice(idx, 1);
     } else if (action === 'add-disc') {
       wk.resumoDisc.push(emptyResumoDiscRow());
     } else if (action === 'del-disc') {
@@ -4278,6 +4366,10 @@ if (typeof module !== 'undefined' && module.exports) {
     resumoDiscComputed: resumoDiscComputed,
     emptyEntries: emptyEntries,
     normalizeEntries: normalizeEntries,
+    normalizeRiscosQuinzena: normalizeRiscosQuinzena,
+    fortnightRiskPeriod: fortnightRiskPeriod,
+    getFortnightRisks: getFortnightRisks,
+    activeThreatCount: activeThreatCount,
     normalizeBaselines: normalizeBaselines,
     ensureBaselines: ensureBaselines,
     createBaseline: createBaseline,
