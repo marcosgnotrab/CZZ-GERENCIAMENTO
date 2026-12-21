@@ -224,20 +224,58 @@ console.log('=== (8) PWA + folha do RDO ===');
   check('manifest.json existe', fs.existsSync(path.join(dir, 'manifest.json')), true);
   check('sw.js existe', fs.existsSync(path.join(dir, 'sw.js')), true);
   check('icon.svg existe', fs.existsSync(path.join(dir, 'icon.svg')), true);
-  const man = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+  const manifestJson = fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8');
+  const man = JSON.parse(manifestJson);
+  check('manifest: JSON válido', Array.isArray(man.icons), true);
   check('manifest: nome', man.name, 'CZZ - Gestão');
   check('manifest: short_name', man.short_name, 'CZZ Gestão');
   check('manifest: display standalone', man.display, 'standalone');
   check('manifest: theme_color oficial', man.theme_color, '#587060');
   check('manifest: background branco', man.background_color, '#FFFFFF');
-  check('manifest: ícone SVG (limitação PNG registrada)', man.icons[0].type, 'image/svg+xml');
+  check('manifest: SVG mantido como ícone adicional',
+    man.icons.some(function (icon) { return icon.src === 'icon.svg' && icon.type === 'image/svg+xml'; }),
+    true);
+  man.icons.forEach(function (icon) {
+    check('manifest: arquivo referenciado existe (' + icon.src + ')',
+      fs.existsSync(path.join(dir, icon.src)), true);
+  });
+  [
+    ['icon-192.png', '192x192', 'any'],
+    ['icon-512.png', '512x512', 'any'],
+    ['icon-maskable-512.png', '512x512', 'maskable']
+  ].forEach(function (spec) {
+    const icon = man.icons.find(function (item) { return item.src === spec[0]; });
+    check('manifest: metadados ' + spec[0], !!icon && icon.sizes === spec[1] &&
+      icon.purpose === spec[2] && icon.type === 'image/png', true);
+    if (icon && fs.existsSync(path.join(dir, spec[0]))) {
+      const png = fs.readFileSync(path.join(dir, spec[0]));
+      check('PNG: dimensões ' + spec[0],
+        png.readUInt32BE(16) + 'x' + png.readUInt32BE(20), spec[1]);
+    }
+  });
+  const touchIcon = fs.readFileSync(path.join(dir, 'apple-touch-icon.png'));
+  check('PNG: dimensões apple-touch-icon.png',
+    touchIcon.readUInt32BE(16) + 'x' + touchIcon.readUInt32BE(20), '180x180');
+  check('PNG: apple-touch-icon sem transparência', touchIcon[25], 2);
   const sw = fs.readFileSync(path.join(dir, 'sw.js'), 'utf8');
   check('sw: cache versionado', sw.includes('CACHE_VERSION'), true);
   check('sw: skipWaiting + clients.claim',
     sw.includes('skipWaiting') && sw.includes('clients.claim'), true);
+  check('sw: cache atualizado para os novos ícones',
+    sw.includes('czz-gestao-v2-20261220') && sw.includes("'./apple-touch-icon.png'"), true);
   const idx = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
   check('index: link do manifest', idx.includes('rel="manifest"'), true);
   check('index: meta theme-color', idx.includes('name="theme-color" content="#587060"'), true);
+  check('index: link apple-touch-icon',
+    idx.includes('<link rel="apple-touch-icon" href="apple-touch-icon.png">'), true);
+  check('index: meta Apple para instalação em tela cheia',
+    idx.includes('name="apple-mobile-web-app-capable" content="yes"'), true);
+  check('index: meta Apple para status bar',
+    idx.includes('name="apple-mobile-web-app-status-bar-style" content="default"'), true);
+  check('index: título Apple',
+    idx.includes('name="apple-mobile-web-app-title" content="CZZ Gestão"'), true);
+  check('index: meta Android para instalação',
+    idx.includes('name="mobile-web-app-capable" content="yes"'), true);
   check('index: aba Diário', idx.includes('id="tab-diario"'), true);
   check('index: view do Diário', idx.includes('id="view-diario"'), true);
   check('index: registro defensivo do SW', idx.includes("serviceWorker' in navigator"), true);

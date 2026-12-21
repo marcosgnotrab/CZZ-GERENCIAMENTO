@@ -8,14 +8,18 @@
  *
  * Para forçar atualização geral, suba CACHE_VERSION.
  */
-var CACHE_VERSION = 'czz-gestao-v1-20261215';
+var CACHE_VERSION = 'czz-gestao-v2-20261220';
 var APP_FILES = [
   './',
   './index.html',
   './app.js',
   './style.css',
   './manifest.json',
-  './icon.svg'
+  './icon.svg',
+  './icon-192.png',
+  './icon-512.png',
+  './icon-maskable-512.png',
+  './apple-touch-icon.png'
 ];
 
 self.addEventListener('install', function (event) {
