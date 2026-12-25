@@ -1812,7 +1812,8 @@ function emptyDia() {
   return {
     efetivo: { MOD: {}, MOI: {}, EQUIP: {} },
     atividades: [], ocorrencias: [], materiais: [], fotos: [],
-    fechado: false, adendos: []
+    fechado: false, fechado_por: '', fechado_em: '', editado_por: '', atualizado_em: '',
+    adendos: []
   };
 }
 function normalizeDia(d) {
@@ -1849,6 +1850,10 @@ function normalizeDia(d) {
   });
   base.fotos = Array.isArray(d.fotos) ? d.fotos.slice(0, 4) : [];
   base.fechado = !!d.fechado;
+  base.fechado_por = d.fechado_por || '';
+  base.fechado_em = d.fechado_em || '';
+  base.editado_por = d.editado_por || '';
+  base.atualizado_em = d.atualizado_em || '';
   base.adendos = (Array.isArray(d.adendos) ? d.adendos : []).map(function (x) {
     x = x || {};
     return { quando: x.quando || '', texto: x.texto || '' };
@@ -3227,12 +3232,26 @@ function renderDiarioTab(model, metrics, entries, diaISO) {
       (bDia && bDia.fechado ? ' ✓' : tem ? ' ●' : '') + '</button>';
   }
   h += '<div class="dia-selector">' + selBtns + '</div>';
+  if (dia.editado_por || dia.atualizado_em) {
+    h += '<p class="rdo-authorship muted">Editado por ' +
+      esc(dia.editado_por || 'usuário') +
+      (dia.atualizado_em ? ' em ' + esc(String(dia.atualizado_em).replace('T', ' ').slice(0, 16)) : '') +
+      '</p>';
+  }
   h += '<p>' +
     (fechado
-      ? '<span class="cnt cnt-done">Dia fechado</span> <button type="button" class="btn-secondary" ' +
-        'data-action="dia-reabrir" data-dia="' + sel + '">Reabrir dia</button>'
+      ? '<span class="cnt cnt-done">Dia fechado</span>' +
+        (dia.fechado_por || dia.fechado_em
+          ? ' <small>Fechado por ' + esc(dia.fechado_por || 'usuário') +
+            (dia.fechado_em ? ' em ' + esc(String(dia.fechado_em).replace('T', ' ').slice(0, 16)) : '') +
+            '</small>'
+          : '') +
+        (pode('excluir-consolidado')
+          ? ' <button type="button" class="btn-secondary" data-action="dia-reabrir" data-dia="' +
+            sel + '">Reabrir dia</button>'
+          : ' <small>Fechado: só por adendo</small>')
       : '<button type="button" class="btn-secondary" data-action="dia-fechar" data-dia="' + sel +
-        '">Fechar o dia</button>') +
+        '">Fechar o dia</button><small> Depois de fechado, só por adendo.</small>') +
     ' <button type="button" class="btn-secondary" data-action="print-rdo" data-dia="' + sel +
     '">Imprimir RDO do dia</button></p>';
 
@@ -3650,6 +3669,141 @@ function projetoLocalParaObra(projeto, status) {
   };
 }
 
+var SYNC_QUEUE_PREFIX = 'czz-gestao:sync-fila:v1:';
+var SYNC_WARNINGS_PREFIX = 'czz-gestao:sync-sobreposicoes:v1:';
+
+function syncQueueKey(obraId) {
+  return SYNC_QUEUE_PREFIX + String(obraId || '');
+}
+
+function syncWarningsKey(obraId) {
+  return SYNC_WARNINGS_PREFIX + String(obraId || '');
+}
+
+function syncQueueNow(obraId) {
+  if (typeof localStorage === 'undefined') return [];
+  try {
+    var raw = localStorage.getItem(syncQueueKey(obraId));
+    return raw ? JSON.parse(raw) : [];
+  } catch (err) { return []; }
+}
+
+function saveSyncQueue(obraId, queue) {
+  if (typeof localStorage === 'undefined') return;
+  localStorage.setItem(syncQueueKey(obraId), JSON.stringify(queue));
+}
+
+function syncNomeRegistro(item) {
+  if (!item) return 'Registro da obra';
+  if (item.tabela === 'obra_dias') return 'Diário de ' +
+    String((item.payload && item.payload.data) || '').split('-').reverse().join('/');
+  if (item.tabela === 'obra_semanas') return 'Semana de ' +
+    String((item.payload && item.payload.semana) || '');
+  if (item.tabela === 'obra_itens') return 'Item da obra';
+  if (item.tabela === 'obra_registros') return 'Lançamentos gerais da obra';
+  return 'Registro da obra';
+}
+
+function detectarSobreposicao(local, remoto, nome) {
+  if (!local || !remoto) return null;
+  var localAt = String(local.atualizado_em || local.updated_at || '');
+  var remoteAt = String(remoto.atualizado_em || remoto.updated_at || '');
+  var localBy = String(local.editado_por || '');
+  var remoteBy = String(remoto.editado_por || '');
+  if (!remoteAt || remoteAt <= localAt || localBy === remoteBy) return null;
+  return {
+    nome: nome || 'Registro da obra',
+    vencedor: remoteBy || 'Outro usuário',
+    quando: remoteAt
+  };
+}
+
+function marcarSyncPendente(obraId, tabela, payload, chave) {
+  var queue = syncQueueNow(obraId);
+  var usuario = (typeof window !== 'undefined' && window.USUARIO_ATUAL) || null;
+  var editadoPor = usuario && usuario.usuario_id ? usuario.usuario_id : 'usuario-local';
+  var at = new Date().toISOString();
+  var item = {
+    tabela: tabela,
+    payload: payload,
+    chave: chave || {},
+    atualizado_em: at,
+    editado_por: editadoPor,
+    tentativas: 0
+  };
+  var identify = JSON.stringify([item.tabela, item.chave]);
+  var found = -1;
+  queue.some(function (old, index) {
+    if (JSON.stringify([old.tabela, old.chave]) === identify) {
+      found = index;
+      return true;
+    }
+    return false;
+  });
+  if (found >= 0) queue[found] = item;
+  else queue.push(item);
+  saveSyncQueue(obraId, queue);
+  return item;
+}
+
+function montarEstadoObra(dadosRemotos, cacheLocal) {
+  var entries = normalizeEntries(cacheLocal || emptyEntries());
+  var remote = dadosRemotos || {};
+  (remote.obra_semanas || []).forEach(function (row) {
+    if (!row || !row.semana) return;
+    entries.weeks[row.semana] = normalizeEntries(
+      Object.assign({}, emptyEntries(), { weeks: entries.weeks })
+    ).weeks[row.semana] || {};
+    entries.weeks[row.semana] = Object.assign(entries.weeks[row.semana] || {}, row.dados || {});
+    entries.weeks[row.semana].consolidada = !!row.consolidada;
+    entries.weeks[row.semana].editado_por = row.editado_por || '';
+    entries.weeks[row.semana].atualizado_em = row.atualizado_em || '';
+  });
+  (remote.obra_dias || []).forEach(function (row) {
+    if (!row || !row.data) return;
+    entries.dias[row.data] = Object.assign(entries.dias[row.data] || {}, row.dados || {});
+    entries.dias[row.data].fechado = !!row.fechado;
+    entries.dias[row.data].fechado_por = row.fechado_por || '';
+    entries.dias[row.data].fechado_em = row.fechado_em || '';
+    entries.dias[row.data].editado_por = row.editado_por || '';
+    entries.dias[row.data].atualizado_em = row.atualizado_em || '';
+  });
+  (remote.obra_itens || []).forEach(function (row) {
+    if (!row || !row.tipo || !row.dados) return;
+    var data = row.dados;
+    data.editado_por = row.editado_por || '';
+    data.atualizado_em = row.atualizado_em || '';
+    var listKey = row.tipo === 'pendencia' ? 'pendencias'
+      : row.tipo === 'acao' ? 'acoes'
+      : row.tipo === 'subcontratada' ? 'subcontratadas'
+      : row.tipo === 'atividade_manual' ? 'progManual' : null;
+    if (!listKey) return;
+    if (Array.isArray(data)) entries[listKey] = data;
+    else if (row.id) {
+      var found = entries[listKey].findIndex(function (item) { return item && item.id === row.id; });
+      if (found >= 0) entries[listKey][found] = data;
+      else entries[listKey].push(data);
+    }
+  });
+  (remote.obra_registros || []).forEach(function (row) {
+    if (!row || !row.dados) return;
+    var dados = row.dados;
+    ['projeto', 'okrs', 'meta', 'economico', 'rev', 'reprog', 'desvios', 'riscos',
+      'marcosTendencia', 'recursos', 'fotos', 'baselines', 'baselineVigenteId'].forEach(function (key) {
+      if (Object.prototype.hasOwnProperty.call(dados, key)) entries[key] = dados[key];
+    });
+  });
+  return normalizeEntries(entries);
+}
+
+function syncEstadoObra(obraId, dadosRemotos) {
+  var key = 'remoto:' + String(obraId);
+  var cache = loadEntries(key);
+  var entries = montarEstadoObra(dadosRemotos, cache);
+  saveEntries(key, entries);
+  return entries;
+}
+
 function initAuthUi() {
   var supabase = typeof window !== 'undefined' && window.CZZSupabase;
   var login = document.getElementById('login-screen');
@@ -3798,6 +3952,8 @@ function initApp() {
     openedProjectName: ''
   };
   var supabase = typeof window !== 'undefined' && window.CZZSupabase;
+  var syncTimers = {};
+  var syncUi = { mode: 'synced', pending: 0, error: '' };
 
   function projetoDbPayload(projeto, status) {
     var payload = projetoLocalParaObra(projeto, status);
@@ -3981,6 +4137,17 @@ function initApp() {
           : [];
       }
       renderProjects();
+      if (typeof sessionStorage !== 'undefined') {
+        try {
+          var context = JSON.parse(sessionStorage.getItem('czz-gestao:obra-remota-contexto') || 'null');
+          if (context && context.obra_id && !state.model) {
+            var obraContexto = remoteProjectUi.obras.filter(function (obra) {
+              return obra.id === context.obra_id;
+            })[0];
+            if (obraContexto) abrirProjetoRemoto(obraContexto);
+          }
+        } catch (err) { /* mantém a Tela 02 sem contexto restaurado */ }
+      }
     }).catch(function (err) {
       remoteProjectUi.loading = false;
       remoteProjectUi.loadError = err && err.message
@@ -4042,6 +4209,192 @@ function initApp() {
       '</div></div>';
   }
 
+  function formatSyncTime(date) {
+    var d = date || new Date();
+    return String(d.getHours()).padStart(2, '0') + ':' +
+      String(d.getMinutes()).padStart(2, '0');
+  }
+
+  function renderSyncStatus() {
+    var pending = syncUi.pending;
+    var text = pending > 0
+      ? (typeof navigator !== 'undefined' && navigator.onLine === false
+        ? 'Offline — sincroniza ao reconectar · ' + pending +
+          (pending === 1 ? ' registro aguardando' : ' registros aguardando')
+        : syncUi.mode === 'syncing'
+          ? 'Sincronizando…'
+          : pending + (pending === 1 ? ' registro aguardando' : ' registros aguardando'))
+      : syncUi.mode === 'syncing'
+        ? 'Sincronizando…'
+        : 'Sincronizado às ' + formatSyncTime(syncUi.syncedAt || new Date());
+    ['import', 'app'].forEach(function (where) {
+      var span = el('remote-sync-' + where);
+      if (!span) return;
+      span.textContent = text;
+      span.className = 'remote-sync ' +
+        (pending > 0 ? 'sync-offline' : syncUi.mode === 'syncing' ? 'sync-pending' : 'sync-online');
+    });
+    var retry = el('remote-sync-retry');
+    if (retry) retry.hidden = !syncUi.error;
+  }
+
+  function syncErrorMessage(err) {
+    if (!err) return 'Falha no sincronismo.';
+    if (err.status === 403) return 'Acesso negado pelo servidor (RLS).';
+    if (err.status === 401) return 'Sua sessão expirou. Entre novamente.';
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return 'Sem conexão. O registro permanece pendente.';
+    }
+    return err.message ? err.message : 'Falha de rede ao sincronizar.';
+  }
+
+  function obterObraIdRemota() {
+    if (!state.projectKey || state.projectKey.indexOf('remoto:') !== 0) return null;
+    return state.projectKey.slice('remoto:'.length);
+  }
+
+  function syncQueueStatus(obraId) {
+    syncUi.pending = syncQueueNow(obraId).length;
+    renderSyncStatus();
+  }
+
+  function registrarSobreposicao(obraId, item) {
+    if (typeof localStorage === 'undefined') return;
+    var key = syncWarningsKey(obraId);
+    var warnings = [];
+    try { warnings = JSON.parse(localStorage.getItem(key) || '[]'); } catch (err) { warnings = []; }
+    warnings.push({
+      nome: syncNomeRegistro(item),
+      vencedor: (item.payload && item.payload.editado_por) || 'Outro usuário',
+      quando: item.atualizado_em || new Date().toISOString()
+    });
+    localStorage.setItem(key, JSON.stringify(warnings));
+  }
+
+  function mostrarSobreposicoes(obraId) {
+    if (typeof localStorage === 'undefined') return;
+    var key = syncWarningsKey(obraId);
+    var warnings = [];
+    try { warnings = JSON.parse(localStorage.getItem(key) || '[]'); } catch (err) { warnings = []; }
+    if (!warnings.length) return;
+    var box = el('remote-sync-warning');
+    if (!box) return;
+    box.hidden = false;
+    box.innerHTML = warnings.map(function (warning, index) {
+      var when = String(warning.quando || '').replace('T', ' ').slice(0, 16);
+      return '<p><strong>' + esc(warning.nome) + '</strong><br>' +
+        'A edição anterior foi substituída por ' + esc(warning.vencedor) +
+        ' em ' + esc(when) + '.</p>' +
+        '<button type="button" class="btn-secondary" data-sync-dismiss="' +
+        index + '">Marcar como conferido</button>';
+    }).join('');
+  }
+
+  function flushSyncQueue() {
+    var obraId = obterObraIdRemota();
+    if (!obraId || !supabase) return Promise.resolve(false);
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      syncUi.mode = 'offline';
+      syncQueueStatus(obraId);
+      return Promise.resolve(false);
+    }
+    var queue = syncQueueNow(obraId);
+    syncUi.pending = queue.length;
+    if (!queue.length) {
+      syncUi.mode = 'synced';
+      syncUi.syncedAt = new Date();
+      syncUi.error = '';
+      renderSyncStatus();
+      return Promise.resolve(true);
+    }
+    syncUi.mode = 'syncing';
+    renderSyncStatus();
+    var chain = Promise.resolve();
+    queue.forEach(function (item) {
+      chain = chain.then(function () {
+        if (item.tabela === 'excluir') {
+          return supabase.excluirRegistro(item.payload.tabela, item.chave);
+        }
+        return supabase.upsertRegistro(item.tabela, item.payload);
+      });
+    });
+    return chain.then(function () {
+      saveSyncQueue(obraId, []);
+      syncUi.mode = 'synced';
+      syncUi.pending = 0;
+      syncUi.syncedAt = new Date();
+      syncUi.error = '';
+      renderSyncStatus();
+      return supabase.baixarObraCompleta(obraId).then(function (remote) {
+        state.entries = syncEstadoObra(obraId, remote);
+        render();
+        return true;
+      });
+    }).catch(function (err) {
+      syncUi.mode = 'offline';
+      syncUi.error = syncErrorMessage(err);
+      syncQueueStatus(obraId);
+      var box = el('remote-sync-error');
+      if (box) {
+        box.textContent = syncUi.error + ' Os registros continuam pendentes.';
+        box.hidden = false;
+      }
+      return false;
+    });
+  }
+
+  function agendarSyncRegistro(tabela, payload, chave, delay) {
+    var obraId = obterObraIdRemota();
+    if (!obraId || !supabase) return;
+    marcarSyncPendente(obraId, tabela, payload, chave);
+    syncQueueStatus(obraId);
+    var timerKey = tabela + ':' + JSON.stringify(chave || {});
+    if (syncTimers[timerKey]) clearTimeout(syncTimers[timerKey]);
+    syncTimers[timerKey] = setTimeout(function () {
+      flushSyncQueue();
+    }, delay === undefined ? 600 : delay);
+  }
+
+  function syncRegistroAlterado(tipo, id) {
+    var obraId = obterObraIdRemota();
+    if (!obraId || !supabase || !state.entries) return;
+    var usuario = window.USUARIO_ATUAL || USUARIO_ATUAL;
+    var editadoPor = usuario && usuario.usuario_id ? usuario.usuario_id : null;
+    var at = new Date().toISOString();
+    if (tipo === 'semana') {
+      var semana = state.entries.weeks[id] || getWeek(state.entries, id);
+      agendarSyncRegistro('obra_semanas', {
+        obra_id: obraId, semana: id, dados: semana,
+        consolidada: !!semana.consolidada, editado_por: editadoPor,
+        atualizado_em: at
+      }, { obra_id: obraId, semana: id });
+    } else if (tipo === 'dia') {
+      var dia = state.entries.dias[id] || getDia(state.entries, id);
+      agendarSyncRegistro('obra_dias', {
+        obra_id: obraId, data: id, dados: dia,
+        fechado: !!dia.fechado,
+        fechado_por: dia.fechado ? editadoPor : null,
+        fechado_em: dia.fechado ? at : null,
+        editado_por: editadoPor, atualizado_em: at
+      }, { obra_id: obraId, data: id });
+    } else if (tipo === 'obra_registros') {
+      var dados = {
+        projeto: state.entries.projeto, okrs: state.entries.okrs,
+        meta: state.entries.meta, economico: state.entries.economico,
+        rev: state.entries.rev, reprog: state.entries.reprog,
+        desvios: state.entries.desvios, riscos: state.entries.riscos,
+        marcosTendencia: state.entries.marcosTendencia,
+        recursos: state.entries.recursos, fotos: state.entries.fotos,
+        baselines: state.entries.baselines,
+        baselineVigenteId: state.entries.baselineVigenteId
+      };
+      agendarSyncRegistro('obra_registros', {
+        obra_id: obraId, dados: dados,
+        editado_por: editadoPor, atualizado_em: at
+      }, { obra_id: obraId });
+    }
+  }
+
   function abrirProjetoRemoto(obra) {
     var projeto = obraParaProjetoLocal(obra);
     state.projectKey = 'remoto:' + obra.id;
@@ -4064,6 +4417,32 @@ function initApp() {
     if (remoteBack) remoteBack.hidden = false;
     if (remoteBackApp) remoteBackApp.hidden = true;
     showStep(1);
+    syncUi.mode = 'syncing';
+    syncUi.error = '';
+    renderSyncStatus();
+    if (supabase) {
+      var obraId = obra.id;
+      syncQueueStatus(obraId);
+      supabase.baixarObraCompleta(obraId).then(function (remote) {
+        state.entries = syncEstadoObra(obraId, remote);
+        state.entries.projeto = normalizeProjeto(projeto);
+        saveEntries(state.projectKey, state.entries);
+        syncUi.mode = 'synced';
+        syncUi.syncedAt = new Date();
+        renderSyncStatus();
+        mostrarSobreposicoes(obraId);
+        flushSyncQueue();
+      }).catch(function (err) {
+        syncUi.mode = 'offline';
+        syncUi.error = syncErrorMessage(err);
+        syncQueueStatus(obraId);
+        var box = el('remote-sync-error');
+        if (box) {
+          box.textContent = syncUi.error + ' Os dados em cache continuam disponíveis.';
+          box.hidden = false;
+        }
+      });
+    }
   }
 
   if (projectsContent) {
@@ -4220,6 +4599,17 @@ function initApp() {
   if (remoteBackApp) {
     remoteBackApp.addEventListener('click', mostrarTelaProjetos);
   }
+  var syncRetry = el('remote-sync-retry');
+  if (syncRetry) {
+    syncRetry.addEventListener('click', function () { flushSyncQueue(); });
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('online', function () { flushSyncQueue(); });
+    window.addEventListener('offline', function () {
+      var obraId = obterObraIdRemota();
+      if (obraId) syncQueueStatus(obraId);
+    });
+  }
   function toInputDate(d) {
     if (!d) return '';
     return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') +
@@ -4230,8 +4620,14 @@ function initApp() {
     var p = v.split('-');
     return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2]));
   }
-  function saveAndRender() {
+  function saveAndRender(tipo, id) {
     if (state.entries) saveEntries(state.projectKey, state.entries);
+    if (obterObraIdRemota()) {
+      if (tipo === 'dia') syncRegistroAlterado('dia', id);
+      else if (tipo === 'semana') syncRegistroAlterado('semana', id);
+      else if (tipo === 'item') syncRegistroAlterado('obra_registros');
+      else syncRegistroAlterado('obra_registros');
+    }
     render();
   }
   function currentWeek() {
@@ -4399,7 +4795,7 @@ function initApp() {
       var val = t.value;
       if (bind.indexOf('economico.') === 0) val = val === '' ? null : parseFloat(val);
       setPath(state.entries, bind, val);
-      return saveAndRender();
+      return saveAndRender('obra_registros');
     }
     var wbind = t.getAttribute('data-week-bind');
     if (wbind) {
@@ -4409,7 +4805,7 @@ function initApp() {
       } else {
         wk[wbind] = t.value;
       }
-      return saveAndRender();
+      return saveAndRender('semana', weekKeyOf(state.statusDate));
     }
     var field = t.getAttribute('data-field');
     if (field) {
@@ -4422,17 +4818,20 @@ function initApp() {
     if (ff) {
       var fn = wk.efetivo[t.getAttribute('data-cat')].funcoes[+t.getAttribute('data-idx')];
       if (fn) fn[ff] = t.value;
-      return saveAndRender();
+      return saveAndRender('semana', weekKeyOf(state.statusDate));
     }
     var clima = t.getAttribute('data-clima');
-    if (clima) { setClimaDia(wk, clima, { mm: t.value }); return saveAndRender(); }
+    if (clima) {
+      setClimaDia(wk, clima, { mm: t.value });
+      return saveAndRender('dia', clima);
+    }
     var dclima = t.getAttribute('data-dia-clima');
     if (dclima) {
       // Condição/praticável do dia: MESMO objeto de clima da semana
       // (fonte única — o mm é o data-clima acima)
       var dcp = {}; dcp[dclima] = t.value;
       setClimaDia(wk, t.getAttribute('data-dia'), dcp);
-      return saveAndRender();
+      return saveAndRender('dia', t.getAttribute('data-dia'));
     }
     var defc = t.getAttribute('data-dia-ef-cat');
     if (defc) {
@@ -4441,7 +4840,7 @@ function initApp() {
       var cellEf = diaEf.efetivo[defc][t.getAttribute('data-dia-ef-nome')];
       if (!cellEf) cellEf = diaEf.efetivo[defc][t.getAttribute('data-dia-ef-nome')] = { p: '', r: '' };
       cellEf[t.getAttribute('data-dia-ef-field')] = t.value;
-      return saveAndRender();
+      return saveAndRender('dia', t.getAttribute('data-dia'));
     }
     var dfield = t.getAttribute('data-dia-field');
     if (dfield) {
@@ -4449,7 +4848,7 @@ function initApp() {
       var listF = diaF[t.getAttribute('data-dia-list')];
       var itemDia = listF ? listF[+t.getAttribute('data-idx')] : null;
       if (itemDia) itemDia[dfield] = (t.type === 'checkbox') ? t.checked : t.value;
-      return saveAndRender();
+      return saveAndRender('dia', t.getAttribute('data-dia'));
     }
     var rt = t.getAttribute('data-res-total');
     if (rt) {
@@ -4457,19 +4856,19 @@ function initApp() {
       // da semana (fonte única — linha de ajuste), nunca numa cópia do bloco
       var rtp = rt.split('.');
       setEfetivoTotal(wk, rtp[0], rtp[1], t.value);
-      return saveAndRender();
+      return saveAndRender('semana', weekKeyOf(state.statusDate));
     }
     var mf = t.getAttribute('data-manual-field');
     if (mf) {
       var mi = state.entries.progManual[+t.getAttribute('data-idx')];
       if (mi) mi[mf] = t.value;
-      return saveAndRender();
+      return saveAndRender('obra_registros');
     }
     var df = t.getAttribute('data-disc-field');
     if (df) {
       var dr = wk.resumoDisc[+t.getAttribute('data-idx')];
       if (dr) dr[df] = t.value;
-      return saveAndRender();
+      return saveAndRender('semana', weekKeyOf(state.statusDate));
     }
     var rp = t.getAttribute('data-reprog-point');
     if (rp) { state.entries.reprog.points[rp] = t.value; return saveAndRender(); }
@@ -4493,6 +4892,20 @@ function initApp() {
   appScreen.addEventListener('click', function (ev) {
     var t = ev.target;
     if (!state.entries || !t.getAttribute) return;
+    var dismissIndex = t.getAttribute('data-sync-dismiss');
+    if (dismissIndex !== null) {
+      var obraIdWarning = obterObraIdRemota();
+      if (obraIdWarning && typeof localStorage !== 'undefined') {
+        var warningKey = syncWarningsKey(obraIdWarning);
+        var warningList = [];
+        try { warningList = JSON.parse(localStorage.getItem(warningKey) || '[]'); } catch (err) {}
+        warningList.splice(+dismissIndex, 1);
+        localStorage.setItem(warningKey, JSON.stringify(warningList));
+        mostrarSobreposicoes(obraIdWarning);
+        if (!warningList.length) el('remote-sync-warning').hidden = true;
+      }
+      return;
+    }
     var action = t.getAttribute('data-action');
     if (!action) return;
     var idx = +t.getAttribute('data-idx');
@@ -4594,9 +5007,17 @@ function initApp() {
     } else if (action === 'dia-del-material') {
       getDia(state.entries, t.getAttribute('data-dia')).materiais.splice(idx, 1);
     } else if (action === 'dia-fechar') {
-      getDia(state.entries, t.getAttribute('data-dia')).fechado = true;
+      var fecharId = t.getAttribute('data-dia');
+      getDia(state.entries, fecharId).fechado = true;
+      saveAndRender('dia', fecharId);
+      flushSyncQueue();
+      return;
     } else if (action === 'dia-reabrir') {
-      getDia(state.entries, t.getAttribute('data-dia')).fechado = false;
+      var reabrirId = t.getAttribute('data-dia');
+      getDia(state.entries, reabrirId).fechado = false;
+      saveAndRender('dia', reabrirId);
+      flushSyncQueue();
+      return;
     } else if (action === 'adendo-add') {
       var atx = el('adendo-texto');
       if (atx && atx.value.trim()) {
@@ -4719,7 +5140,8 @@ function initApp() {
         state.detailUid = null;
         state.devFilter = 'atrasadas';
         // Lançamentos (localStorage, por projeto) — aba inicial: One Page
-        state.projectKey = projectKeyOf(model);
+        var obraIdRemota = obterObraIdRemota();
+        if (!obraIdRemota) state.projectKey = projectKeyOf(model);
         state.entries = loadEntries(state.projectKey);
         ensureBaselines(state.entries, model);
         saveEntries(state.projectKey, state.entries);
@@ -4759,6 +5181,27 @@ function initApp() {
           if (remoteBackToolbar) remoteBackToolbar.hidden = false;
         }
         recompute();
+        if (obraIdRemota && supabase) {
+          var usuario = window.USUARIO_ATUAL || USUARIO_ATUAL;
+          var usuarioId = usuario && usuario.usuario_id ? usuario.usuario_id : null;
+          var cronogramaPayload = {
+            obra_id: obraIdRemota,
+            arquivo_nome: file.name,
+            formato: String(file.name).toLowerCase().split('.').pop(),
+            importado_por: usuarioId,
+            importado_em: new Date().toISOString(),
+            data_status: state.statusDate ? toInputDate(state.statusDate) : null,
+            data_contratual: state.contractualDate ? toInputDate(state.contractualDate) : null,
+            editado_por: usuarioId
+          };
+          marcarSyncPendente(obraIdRemota, 'cronogramas', cronogramaPayload, { obra_id: obraIdRemota });
+          ['semana', 'dia', 'obra_registros'].forEach(function (tipo) {
+            if (tipo === 'semana') syncRegistroAlterado(tipo, weekKeyOf(state.statusDate));
+            else if (tipo === 'dia') syncRegistroAlterado(tipo, dateToISO(state.statusDate));
+            else syncRegistroAlterado(tipo);
+          });
+          flushSyncQueue();
+        }
       } catch (err) {
         showError('Não foi possível ler o arquivo: ' + err.message);
       }
@@ -4865,6 +5308,11 @@ if (typeof module !== 'undefined' && module.exports) {
     ordenarObras: ordenarObras,
     obraParaProjetoLocal: obraParaProjetoLocal,
     projetoLocalParaObra: projetoLocalParaObra,
+    montarEstadoObra: montarEstadoObra,
+    marcarSyncPendente: marcarSyncPendente,
+    syncQueueNow: syncQueueNow,
+    syncNomeRegistro: syncNomeRegistro,
+    detectarSobreposicao: detectarSobreposicao,
     parseXML: parseXML,
     parseScheduleFile: parseScheduleFile,
     defaultContractualDate: defaultContractualDate,
