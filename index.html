@@ -45,8 +45,16 @@
 </header>
 
 <main>
+  <!-- Tela 02 — Projetos, ativa somente com sessão remota -->
+  <section id="projects-screen" hidden>
+    <div id="projects-content"></div>
+  </section>
+
   <!-- Tela inicial em 2 etapas -->
   <section id="import-screen">
+    <p id="remote-back-row" class="back-row" hidden>
+      <button type="button" id="btn-back-projects-import" class="btn-secondary">← Projetos</button>
+    </p>
     <!-- Etapa 1 — Dados do projeto (formulário renderizado pelo app.js) -->
     <div id="step-projeto"></div>
 
@@ -73,6 +81,7 @@
   <!-- App -->
   <section id="app-screen" hidden>
     <div class="toolbar">
+      <button type="button" id="btn-back-projects" class="btn-secondary" hidden>← Projetos</button>
       <label>Data de status
         <input type="date" id="status-date">
       </label>

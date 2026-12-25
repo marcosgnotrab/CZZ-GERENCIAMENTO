@@ -3596,6 +3596,60 @@ function pode(acao) {
     permissoes[acao].indexOf(usuario.papel) !== -1;
 }
 
+function obrasAtivas(obras) {
+  if (!Array.isArray(obras)) return [];
+  return obras.filter(function (obra) { return obra.status !== 'arquivada'; });
+}
+
+function filtrarObras(obras, busca) {
+  if (!Array.isArray(obras)) return [];
+  var termo = String(busca || '').trim().toLowerCase();
+  if (!termo) return obras.slice();
+  return obras.filter(function (obra) {
+    return [obra.projeto, obra.obra, obra.contrato_numero].some(function (valor) {
+      return String(valor || '').toLowerCase().indexOf(termo) !== -1;
+    });
+  });
+}
+
+function ordenarObras(obras, criterio) {
+  var lista = Array.isArray(obras) ? obras.slice() : [];
+  if (criterio === 'nome') {
+    return lista.sort(function (a, b) {
+      return String(a.projeto || '').localeCompare(String(b.projeto || ''), 'pt-BR');
+    });
+  }
+  return lista.sort(function (a, b) {
+    return String(b.atualizado_em || '').localeCompare(String(a.atualizado_em || ''));
+  });
+}
+
+function obraParaProjetoLocal(obra) {
+  obra = obra || {};
+  return {
+    projeto: obra.projeto || '',
+    contratoNumero: obra.contrato_numero || '',
+    obra: obra.obra || '',
+    inicioObra: obra.inicio_obra || '',
+    terminoObra: obra.termino_obra || '',
+    dataRelatorio: obra.data_relatorio || ''
+  };
+}
+
+function projetoLocalParaObra(projeto, status) {
+  projeto = normalizeProjeto(projeto);
+  return {
+    projeto: projeto.projeto,
+    contrato_numero: projeto.contratoNumero,
+    obra: projeto.obra,
+    cliente: projeto.cliente || '',
+    inicio_obra: projeto.inicioObra || null,
+    termino_obra: projeto.terminoObra || null,
+    data_relatorio: projeto.dataRelatorio || null,
+    status: status || 'ativa'
+  };
+}
+
 function initAuthUi() {
   var supabase = typeof window !== 'undefined' && window.CZZSupabase;
   var login = document.getElementById('login-screen');
@@ -3638,6 +3692,9 @@ function initAuthUi() {
     login.hidden = true;
     shell.hidden = false;
     document.documentElement.classList.remove('auth-configured');
+    if (typeof window.mostrarTelaProjetos === 'function') {
+      window.mostrarTelaProjetos();
+    }
   }
 
   function rejectMissingProfile() {
@@ -3717,6 +3774,341 @@ function initApp() {
     detailUid: null
   };
   var el = function (id) { return document.getElementById(id); };
+  var projectsScreen = el('projects-screen');
+  var projectsContent = el('projects-content');
+  var remoteProjectUi = {
+    view: 'ativos',
+    search: '',
+    sort: 'atualizado',
+    expandedId: null,
+    obras: []
+  };
+  var supabase = typeof window !== 'undefined' && window.CZZSupabase;
+
+  function projetoDbPayload(projeto, status) {
+    var payload = projetoLocalParaObra(projeto, status);
+    var clienteInput = projectsContent &&
+      projectsContent.querySelector('[data-projeto-ficha="cliente"]');
+    var statusInput = projectsContent &&
+      projectsContent.querySelector('[data-projeto-ficha="status"]');
+    if (clienteInput) payload.cliente = String(clienteInput.value || '').trim();
+    if (statusInput) payload.status = String(statusInput.value || status || 'ativa');
+    return payload;
+  }
+
+  function formatProjectDate(value) {
+    if (!value) return 'não informada';
+    var parts = String(value).split('-');
+    if (parts.length === 3) return parts[2] + '/' + parts[1] + '/' + parts[0];
+    return String(value);
+  }
+
+  function setProjectsError(message) {
+    var box = projectsContent && projectsContent.querySelector('[data-project-error]');
+    if (!box) return;
+    box.textContent = message || '';
+    box.hidden = !message;
+  }
+
+  function renderProjectFicha(obra) {
+    var editable = pode('editar-obra');
+    var p = obraParaProjetoLocal(obra);
+    var fields = [
+      ['projeto', 'PROJETO', 'text', p.projeto],
+      ['contrato_numero', 'CONTRATO Nº', 'text', obra.contrato_numero || p.contratoNumero],
+      ['obra', 'OBRA', 'text', p.obra],
+      ['cliente', 'CLIENTE', 'text', obra.cliente || ''],
+      ['inicio_obra', 'INÍCIO', 'date', p.inicioObra],
+      ['termino_obra', 'TÉRMINO', 'date', p.terminoObra],
+      ['data_relatorio', 'DATA DO RELATÓRIO', 'date', p.dataRelatorio]
+    ];
+    var inputs = fields.map(function (field) {
+      return '<label>' + field[1] +
+        '<input type="' + field[2] + '" data-projeto-ficha="' + field[0] + '"' +
+        ' value="' + esc(field[3]) + '"' + (editable ? '' : ' readonly') + '></label>';
+    }).join('');
+    var status = '<label>STATUS' +
+      '<select data-projeto-ficha="status"' + (editable ? '' : ' disabled') + '>' +
+      ['ativa', 'pausada', 'concluida'].map(function (valor) {
+        return '<option value="' + valor + '"' +
+          (String(obra.status || 'ativa') === valor ? ' selected' : '') + '>' +
+          valor.charAt(0).toUpperCase() + valor.slice(1) + '</option>';
+      }).join('') + '</select></label>';
+    var actions = '';
+    if (editable) {
+      actions += '<button type="button" class="btn-primary" data-project-action="save" data-project-id="' +
+        esc(obra.id) + '">Salvar</button>';
+    }
+    if (remoteProjectUi.view === 'arquivados' && pode('restaurar')) {
+      actions += '<button type="button" class="btn-secondary" data-project-action="restore" data-project-id="' +
+        esc(obra.id) + '">Restaurar</button>';
+    }
+    if (remoteProjectUi.view === 'ativos' && pode('arquivar')) {
+      actions += '<button type="button" class="btn-secondary" data-project-action="archive" data-project-id="' +
+        esc(obra.id) + '">Arquivar</button>';
+    }
+    actions += '<button type="button" class="btn-secondary" data-project-action="open" data-project-id="' +
+      esc(obra.id) + '">Abrir projeto</button>';
+    return '<div class="project-expand"><div class="project-form-grid">' + inputs + status +
+      '</div><div class="project-expand-actions">' + actions + '</div></div>';
+  }
+
+  function renderProjects() {
+    if (!projectsContent) return;
+    var viewArchived = remoteProjectUi.view === 'arquivados';
+    var filtered = filtrarObras(remoteProjectUi.obras, remoteProjectUi.search);
+    filtered = ordenarObras(filtered, remoteProjectUi.sort);
+    var cards = filtered.map(function (obra) {
+      var expanded = remoteProjectUi.expandedId === obra.id;
+      return '<article class="project-card' + (viewArchived ? ' project-status-archived' : '') + '">' +
+        '<div class="project-card-head"><div class="project-card-title">' +
+        '<h2>' + esc(obra.projeto || 'Projeto sem nome') + '</h2>' +
+        '<p>Obra: ' + esc(obra.obra || 'não informada') + '</p>' +
+        '<p>Contrato: ' + esc(obra.contrato_numero || 'não informado') + '</p>' +
+        '<div class="project-seals">' +
+        '<span class="project-seal">Status: ' + esc(obra.status || 'ativa') + '</span>' +
+        '<span class="project-seal">Relatório: ' + formatProjectDate(obra.data_relatorio) + '</span>' +
+        '<span class="project-seal">Atualizado: ' + formatProjectDate(obra.atualizado_em) + '</span>' +
+        '</div></div><div class="project-card-actions">' +
+        '<button type="button" class="btn-secondary" data-project-action="toggle" data-project-id="' +
+        esc(obra.id) + '">' + (expanded ? 'Fechar' : 'Abrir') + '</button>' +
+        '</div></div>' + (expanded ? renderProjectFicha(obra) : '') + '</article>';
+    }).join('');
+    if (!cards) {
+      cards = '<div class="projects-empty"><p>' +
+        (viewArchived ? 'Nenhum projeto arquivado' : 'Nenhum projeto ativo ainda') +
+        '</p>' + (!viewArchived && pode('criar-obra')
+          ? '<button type="button" class="btn-primary" data-project-action="new">Criar o primeiro projeto</button>'
+          : '') + '</div>';
+    }
+    var novoButton = pode('criar-obra')
+      ? '<button type="button" class="btn-primary" data-project-action="new">Novo Projeto</button>'
+      : '';
+    projectsContent.innerHTML =
+      '<div class="projects-head"><h1>' + (viewArchived ? 'Projetos Arquivados' : 'Projetos') + '</h1>' +
+      '<div class="projects-actions">' +
+      (viewArchived
+        ? '<button type="button" class="btn-secondary" data-project-action="active-view">← Projetos</button>'
+        : '<button type="button" class="btn-secondary" data-project-action="archived-view">Projetos Arquivados</button>') +
+      novoButton + '</div></div>' +
+      '<p class="error" data-project-error hidden></p>' +
+      '<div class="projects-toolbar">' +
+      '<input type="search" data-project-search placeholder="Buscar por projeto, obra ou contrato" value="' +
+      esc(remoteProjectUi.search) + '">' +
+      '<select data-project-sort aria-label="Ordenação">' +
+      '<option value="atualizado"' + (remoteProjectUi.sort === 'atualizado' ? ' selected' : '') +
+      '>Atualização (mais recente)</option>' +
+      '<option value="nome"' + (remoteProjectUi.sort === 'nome' ? ' selected' : '') +
+      '>Nome do projeto</option></select></div>' +
+      '<div class="project-list">' + cards + '</div>';
+  }
+
+  function carregarObras() {
+    if (!supabase) return;
+    setProjectsError('');
+    var promise;
+    if (remoteProjectUi.view === 'arquivados') {
+      promise = supabase.listarObras('arquivada');
+    } else {
+      promise = Promise.all([
+        supabase.listarObras('ativa'),
+        supabase.listarObras('pausada'),
+        supabase.listarObras('concluida')
+      ]).then(function (grupos) { return grupos[0].concat(grupos[1], grupos[2]); });
+    }
+    promise.then(function (obras) {
+      remoteProjectUi.obras = obrasAtivas(obras);
+      if (remoteProjectUi.view === 'arquivados') {
+        remoteProjectUi.obras = Array.isArray(obras)
+          ? obras.filter(function (obra) { return obra.status === 'arquivada'; })
+          : [];
+      }
+      renderProjects();
+    }).catch(function (err) {
+      setProjectsError(err && err.message ? err.message : 'Não foi possível carregar os projetos.');
+      renderProjects();
+    });
+  }
+
+  function mostrarTelaProjetos() {
+    if (!supabase) return;
+    remoteProjectUi.view = 'ativos';
+    remoteProjectUi.expandedId = null;
+    if (projectsScreen) projectsScreen.hidden = false;
+    if (importScreen) importScreen.hidden = true;
+    if (appScreen) appScreen.hidden = true;
+    var remoteBack = el('remote-back-row');
+    var remoteBackApp = el('btn-back-projects');
+    if (remoteBack) remoteBack.hidden = true;
+    if (remoteBackApp) remoteBackApp.hidden = true;
+    carregarObras();
+  }
+  if (typeof window !== 'undefined') window.mostrarTelaProjetos = mostrarTelaProjetos;
+
+  function readNewProjectForm() {
+    return {
+      projeto: String(el('np-projeto') ? el('np-projeto').value : '').trim(),
+      contratoNumero: String(el('np-contrato') ? el('np-contrato').value : '').trim(),
+      obra: String(el('np-obra') ? el('np-obra').value : '').trim(),
+      inicioObra: String(el('np-inicio') ? el('np-inicio').value : '').trim(),
+      terminoObra: String(el('np-termino') ? el('np-termino').value : '').trim(),
+      dataRelatorio: String(el('np-data') ? el('np-data').value : '').trim(),
+      cliente: String(el('np-cliente') ? el('np-cliente').value : '').trim()
+    };
+  }
+
+  function renderNovoProjeto() {
+    var fields = [
+      ['np-projeto', 'PROJETO', 'text', ''],
+      ['np-contrato', 'CONTRATO Nº', 'text', ''],
+      ['np-obra', 'OBRA', 'text', ''],
+      ['np-cliente', 'CLIENTE', 'text', ''],
+      ['np-inicio', 'INÍCIO', 'date', ''],
+      ['np-termino', 'TÉRMINO', 'date', ''],
+      ['np-data', 'DATA DO RELATÓRIO', 'date', '']
+    ];
+    projectsContent.innerHTML =
+      '<div class="projects-head"><h1>Novo Projeto</h1>' +
+      '<button type="button" class="btn-secondary" data-project-action="active-view">← Projetos</button></div>' +
+      '<p class="error" data-project-error hidden></p>' +
+      '<div class="pj-form"><div class="project-form-grid">' +
+      fields.map(function (field) {
+        return '<label for="' + field[0] + '">' + field[1] +
+          '<input type="' + field[2] + '" id="' + field[0] + '" value="' + field[3] + '"></label>';
+      }).join('') + '</div>' +
+      '<div class="project-expand-actions">' +
+      '<button type="button" class="btn-primary" data-project-action="create">Salvar</button>' +
+      '<button type="button" class="btn-secondary" data-project-action="import-new">Importar cronograma/planilha</button>' +
+      '</div></div>';
+  }
+
+  function abrirProjetoRemoto(obra) {
+    var projeto = obraParaProjetoLocal(obra);
+    state.projectKey = 'remoto:' + obra.id;
+    state.projetoForm = projeto;
+    state.editingProjeto = false;
+    state.entries = loadEntries(state.projectKey);
+    state.entries.projeto = normalizeProjeto(projeto);
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem('czz-gestao:obra-remota-contexto',
+        JSON.stringify({ obra_id: obra.id }));
+    }
+    projectsScreen.hidden = true;
+    importScreen.hidden = false;
+    appScreen.hidden = true;
+    var remoteBack = el('remote-back-row');
+    var remoteBackApp = el('btn-back-projects');
+    if (remoteBack) remoteBack.hidden = false;
+    if (remoteBackApp) remoteBackApp.hidden = true;
+    showStep(1);
+  }
+
+  if (projectsContent) {
+    projectsContent.addEventListener('click', function (ev) {
+      var button = ev.target.closest ? ev.target.closest('[data-project-action]') : null;
+      if (!button) return;
+      var action = button.getAttribute('data-project-action');
+      var id = button.getAttribute('data-project-id');
+      if (action === 'new') {
+        renderNovoProjeto();
+        return;
+      }
+      if (action === 'active-view') {
+        mostrarTelaProjetos();
+        return;
+      }
+      if (action === 'archived-view') {
+        remoteProjectUi.view = 'arquivados';
+        remoteProjectUi.expandedId = null;
+        carregarObras();
+        return;
+      }
+      if (action === 'toggle') {
+        remoteProjectUi.expandedId = remoteProjectUi.expandedId === id ? null : id;
+        renderProjects();
+        return;
+      }
+      if (action === 'open') {
+        var obraToOpen = remoteProjectUi.obras.filter(function (obra) { return obra.id === id; })[0];
+        if (obraToOpen) abrirProjetoRemoto(obraToOpen);
+        return;
+      }
+      if (action === 'import-new') {
+        state.projetoForm = normalizeProjeto(readNewProjectForm());
+        el('file-input').click();
+        return;
+      }
+      if (action === 'create') {
+        if (!pode('criar-obra')) return;
+        var novo = readNewProjectForm();
+        if (!String(novo.projeto || '').trim()) {
+          setProjectsError('Informe o campo principal PROJETO para salvar.');
+          return;
+        }
+        var payload = projetoLocalParaObra(normalizeProjeto(novo), 'ativa');
+        payload.cliente = novo.cliente;
+        setProjectsError('');
+        supabase.criarObra(payload).then(function () {
+          mostrarTelaProjetos();
+        }).catch(function (err) {
+          setProjectsError(err && err.message ? err.message : 'Não foi possível criar o projeto.');
+        });
+        return;
+      }
+      if (action === 'save') {
+        if (!pode('editar-obra')) return;
+        var projeto = {
+          projeto: String(projectsContent.querySelector('[data-projeto-ficha="projeto"]').value || '').trim(),
+          contratoNumero: String(projectsContent.querySelector('[data-projeto-ficha="contrato_numero"]').value || '').trim(),
+          obra: String(projectsContent.querySelector('[data-projeto-ficha="obra"]').value || '').trim(),
+          inicioObra: String(projectsContent.querySelector('[data-projeto-ficha="inicio_obra"]').value || '').trim(),
+          terminoObra: String(projectsContent.querySelector('[data-projeto-ficha="termino_obra"]').value || '').trim(),
+          dataRelatorio: String(projectsContent.querySelector('[data-projeto-ficha="data_relatorio"]').value || '').trim()
+        };
+        var campos = projetoDbPayload(projeto);
+        setProjectsError('');
+        supabase.atualizarObra(id, campos).then(function () {
+          carregarObras();
+        }).catch(function (err) {
+          setProjectsError(err && err.message ? err.message : 'Não foi possível salvar o projeto.');
+        });
+        return;
+      }
+      if (action === 'archive') {
+        if (!pode('arquivar') || !window.confirm('Arquivar este projeto?')) return;
+        supabase.atualizarObra(id, { status: 'arquivada' }).then(function () {
+          remoteProjectUi.expandedId = null;
+          carregarObras();
+        }).catch(function (err) {
+          setProjectsError(err && err.message ? err.message : 'Não foi possível arquivar o projeto.');
+        });
+        return;
+      }
+      if (action === 'restore') {
+        if (!pode('restaurar') || !window.confirm('Restaurar este projeto como ativo?')) return;
+        supabase.atualizarObra(id, { status: 'ativa' }).then(function () {
+          remoteProjectUi.expandedId = null;
+          carregarObras();
+        }).catch(function (err) {
+          setProjectsError(err && err.message ? err.message : 'Não foi possível restaurar o projeto.');
+        });
+      }
+    });
+    projectsContent.addEventListener('input', function (ev) {
+      if (ev.target.getAttribute('data-project-search') !== null) {
+        remoteProjectUi.search = ev.target.value;
+        renderProjects();
+        ev.target.focus();
+      }
+    });
+    projectsContent.addEventListener('change', function (ev) {
+      if (ev.target.getAttribute('data-project-sort') !== null) {
+        remoteProjectUi.sort = ev.target.value;
+        renderProjects();
+      }
+    });
+  }
+
   var importScreen = el('import-screen');
   var appScreen = el('app-screen');
   var errorBox = el('import-error');
@@ -3724,6 +4116,14 @@ function initApp() {
   function showError(msg) {
     errorBox.textContent = msg;
     errorBox.hidden = !msg;
+  }
+  var remoteBackImport = el('btn-back-projects-import');
+  var remoteBackApp = el('btn-back-projects');
+  if (remoteBackImport) {
+    remoteBackImport.addEventListener('click', mostrarTelaProjetos);
+  }
+  if (remoteBackApp) {
+    remoteBackApp.addEventListener('click', mostrarTelaProjetos);
   }
   function toInputDate(d) {
     if (!d) return '';
@@ -4259,6 +4659,10 @@ function initApp() {
         el('filter-level').value = '0';
         importScreen.hidden = true;
         appScreen.hidden = false;
+        if (supabase) {
+          var remoteBackToolbar = el('btn-back-projects');
+          if (remoteBackToolbar) remoteBackToolbar.hidden = false;
+        }
         recompute();
       } catch (err) {
         showError('Não foi possível ler o arquivo: ' + err.message);
@@ -4361,6 +4765,11 @@ if (typeof document !== 'undefined') {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     pode: pode,
+    obrasAtivas: obrasAtivas,
+    filtrarObras: filtrarObras,
+    ordenarObras: ordenarObras,
+    obraParaProjetoLocal: obraParaProjetoLocal,
+    projetoLocalParaObra: projetoLocalParaObra,
     parseXML: parseXML,
     parseScheduleFile: parseScheduleFile,
     defaultContractualDate: defaultContractualDate,

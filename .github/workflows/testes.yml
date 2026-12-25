@@ -26,3 +26,7 @@ jobs:
         run: node test/test-correcoes-onepage.js
       - name: Rodar suíte Diário de Obras (RDO)
         run: node test/test-diario.js
+      - name: Rodar suíte Autenticação
+        run: node test/test-auth.js
+      - name: Rodar suíte Tela 02 — Projetos
+        run: node test/test-projetos.js

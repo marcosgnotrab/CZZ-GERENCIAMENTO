@@ -125,6 +125,67 @@ h3 { color: var(--verde-escuro); margin: 26px 0 10px; font-size: 16px;
   .pj-row label { text-align: left; }
 }
 
+/* Tela 02 — Projetos */
+.projects-head {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 12px; margin-bottom: 14px;
+}
+.projects-head h1 { margin: 0; color: var(--verde-escuro); }
+.projects-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.projects-toolbar {
+  display: grid; grid-template-columns: minmax(220px, 1fr) 220px;
+  gap: 10px; margin: 12px 0 18px;
+}
+.projects-toolbar input, .projects-toolbar select {
+  width: 100%; font: inherit; padding: 9px 11px;
+  border: 1px solid var(--borda); border-radius: 6px; background: #fff;
+}
+.project-list { display: grid; gap: 10px; }
+.project-card {
+  background: #fff; border: 1px solid var(--borda); border-left: 4px solid var(--verde);
+  border-radius: 10px; padding: 14px 16px;
+}
+.project-card-head {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 12px;
+}
+.project-card-title { min-width: 0; }
+.project-card-title h2 { margin: 0 0 3px; font-size: 18px; }
+.project-card-title p { margin: 2px 0; color: var(--cinza); }
+.project-card-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.project-seals { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.project-seal {
+  font-size: 12px; padding: 3px 8px; border-radius: 999px;
+  background: var(--verde-claro); color: var(--verde-escuro);
+  border: 1px solid var(--verde-medio);
+}
+.project-expand {
+  margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--borda);
+}
+.project-form-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px;
+}
+.project-form-grid label { display: flex; flex-direction: column; gap: 4px;
+  color: var(--verde-escuro); font-size: 13px; font-weight: 700; }
+.project-form-grid input, .project-form-grid select {
+  width: 100%; font: inherit; padding: 9px 11px;
+  border: 1px solid var(--borda); border-radius: 6px; background: #fff;
+}
+.project-form-grid input[readonly], .project-form-grid select:disabled {
+  background: #f1f0ea; color: var(--cinza);
+}
+.project-expand-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.projects-empty {
+  padding: 28px; text-align: center; background: #fff;
+  border: 1px solid var(--borda); border-radius: 10px;
+}
+.project-status-archived { border-left-color: var(--dourado); }
+@media (max-width: 720px) {
+  .projects-toolbar { grid-template-columns: 1fr; }
+  .project-card-head { flex-direction: column; }
+  .project-form-grid { grid-template-columns: 1fr; }
+}
+
 /* Toolbar e abas */
 .toolbar {
   display: flex; flex-wrap: wrap; gap: 14px; align-items: end;

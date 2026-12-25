@@ -39,7 +39,14 @@
   function request(url, options) {
     return global.fetch(url, options).then(function (response) {
       return response.text().then(function (text) {
-        var data = text ? JSON.parse(text) : null;
+        var data = null;
+        if (text) {
+          try {
+            data = JSON.parse(text);
+          } catch (err) {
+            throw new Error('Resposta inválida do Supabase.');
+          }
+        }
         if (!response.ok) {
           var error = new Error(data && (data.msg || data.message || data.error_description ||
             data.error) || 'Falha na solicitação ao Supabase.');
@@ -48,11 +55,23 @@
         }
         return data;
       });
+    }).catch(function (err) {
+      if (err && err.status) throw err;
+      if (err instanceof Error && err.message) throw err;
+      throw new Error('Falha de rede ao comunicar com o Supabase.');
     });
   }
 
   function authHeaders() {
     return { apikey: apiKey, 'Content-Type': 'application/json' };
+  }
+
+  function generateObraId() {
+    if (global.crypto && typeof global.crypto.randomUUID === 'function') {
+      return 'obra-' + global.crypto.randomUUID();
+    }
+    return 'obra-' + Date.now().toString(36) + '-' +
+      Math.random().toString(36).slice(2, 12);
   }
 
   function refreshSession(session) {
@@ -115,6 +134,87 @@
         });
       });
     },
+    listarObras: function (status) {
+      return sessaoAtual().then(function (session) {
+        if (!session || !session.access_token) {
+          throw new Error('Sessão remota não disponível.');
+        }
+        var url = baseUrl + '/rest/v1/obras?status=eq.' +
+          encodeURIComponent(String(status || '')) + '&order=atualizado_em.desc';
+        return request(url, {
+          method: 'GET',
+          headers: {
+            apikey: apiKey,
+            Authorization: 'Bearer ' + session.access_token,
+            Accept: 'application/json'
+          }
+        }).then(function (rows) {
+          if (!Array.isArray(rows)) {
+            throw new Error('Resposta inválida ao listar projetos.');
+          }
+          return rows;
+        });
+      });
+    },
+    criarObra: function (obra) {
+      return sessaoAtual().then(function (session) {
+        if (!session || !session.access_token) {
+          throw new Error('Sessão remota não disponível.');
+        }
+        return global.CZZSupabase.perfil().then(function (profile) {
+          if (!profile || !profile.usuario_id) {
+            throw new Error('Perfil do usuário não encontrado.');
+          }
+          var payload = Object.assign({}, obra || {});
+          payload.id = payload.id || generateObraId();
+          payload.status = payload.status || 'ativa';
+          payload.criado_por = profile.usuario_id;
+          delete payload.editado_por;
+          return request(baseUrl + '/rest/v1/obras', {
+            method: 'POST',
+            headers: {
+              apikey: apiKey,
+              Authorization: 'Bearer ' + session.access_token,
+              'Content-Type': 'application/json',
+              Prefer: 'return=representation'
+            },
+            body: JSON.stringify(payload)
+          }).then(function (rows) {
+            if (Array.isArray(rows)) return rows[0] || payload;
+            return rows || payload;
+          });
+        });
+      });
+    },
+    atualizarObra: function (id, campos) {
+      return sessaoAtual().then(function (session) {
+        if (!session || !session.access_token) {
+          throw new Error('Sessão remota não disponível.');
+        }
+        return global.CZZSupabase.perfil().then(function (profile) {
+          if (!profile || !profile.usuario_id) {
+            throw new Error('Perfil do usuário não encontrado.');
+          }
+          var payload = Object.assign({}, campos || {});
+          payload.editado_por = profile.usuario_id;
+          var url = baseUrl + '/rest/v1/obras?id=eq.' + encodeURIComponent(String(id));
+          return request(url, {
+            method: 'PATCH',
+            headers: {
+              apikey: apiKey,
+              Authorization: 'Bearer ' + session.access_token,
+              'Content-Type': 'application/json',
+              Prefer: 'return=representation'
+            },
+            body: JSON.stringify(payload)
+          }).then(function (rows) {
+            if (Array.isArray(rows)) return rows[0] || null;
+            return rows;
+          });
+        });
+      });
+    },
+    gerarObraId: generateObraId,
     sair: function () {
       return sessaoAtual().then(function (session) {
         if (!session || !session.access_token) return null;
