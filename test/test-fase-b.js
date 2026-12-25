@@ -356,6 +356,56 @@ console.log('=== Programação Quinzenal (arquivo de validação) ===');
   check('quinzenal: recolher o resumo oculta as tarefas', html2.includes('Blocos e baldrames'), false);
 }
 
+console.log('=== Riscos da quinzena — lançamento, One Page e histórico ===');
+{
+  const model = app.parseScheduleFile(validacao, 'obra-exemplo-validacao-fase-a.xml');
+  const entries = app.emptyEntries();
+  const statusDate = D('2027-01-22');
+  const metrics = app.computeMetrics(model, { statusDate: statusDate });
+  const risks = app.getFortnightRisks(entries, statusDate);
+  risks.push({
+    descricao: 'Chuva pode interromper a concretagem',
+    tipo: 'ameaca',
+    impacto: 'prazo',
+    resposta: 'Manter bomba reserva e reprogramar a equipe'
+  });
+  risks.push({
+    descricao: 'Equipe adicional pode antecipar a montagem',
+    tipo: 'oportunidade',
+    impacto: 'prazo',
+    resposta: 'Confirmar disponibilidade até sexta-feira'
+  });
+  const schedule = app.renderQuinzenalTab(model, metrics, entries, { qCollapsed: new Set() });
+  const onePage = app.renderOnePage(model, metrics, entries);
+  check('risco lançado aparece na Programação Quinzenal',
+    schedule.includes('Chuva pode interromper a concretagem') &&
+    schedule.includes('Manter bomba reserva e reprogramar a equipe'), true);
+  check('oportunidade lançada aparece na Programação Quinzenal',
+    schedule.includes('Equipe adicional pode antecipar a montagem'), true);
+  check('selo da One Page conta somente ameaças ativas da quinzena',
+    onePage.includes('1 risco na quinzena'), true);
+  risks.push({ descricao: '', tipo: 'ameaca', impacto: 'custo', resposta: '' });
+  check('risco ainda sem descrição não entra na contagem ativa',
+    app.activeThreatCount(entries, statusDate), 1);
+  risks.pop();
+
+  const nextStatusDate = D('2027-02-05');
+  const nextMetrics = app.computeMetrics(model, { statusDate: nextStatusDate });
+  check('virada da quinzena inicia lista ativa vazia',
+    app.getFortnightRisks(entries, nextStatusDate).length, 0);
+  check('mudança da semana dentro da quinzena mantém os riscos',
+    app.getFortnightRisks(entries, D('2027-01-29')).length, 2);
+  check('selo da One Page zera na nova quinzena',
+    app.renderOnePage(model, nextMetrics, entries).includes('risco na quinzena'), false);
+  check('histórico da quinzena anterior continua legível',
+    app.renderQuinzenalTab(model, metrics, entries, { qCollapsed: new Set() })
+      .includes('Chuva pode interromper a concretagem'), true);
+  check('risco por período sobrevive ao round-trip JSON',
+    app.normalizeEntries(JSON.parse(JSON.stringify(entries)))
+      .riscosQuinzena['2027-01-16'][0].resposta,
+    'Manter bomba reserva e reprogramar a equipe');
+}
+
 console.log('=== Recursos importados (MS Project sintético) ===');
 {
   const xml = '<?xml version="1.0" encoding="UTF-8"?>' +
