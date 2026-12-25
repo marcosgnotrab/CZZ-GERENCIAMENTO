@@ -36,14 +36,26 @@ body {
   width: min(100%, 420px); display: flex; flex-direction: column; gap: 10px;
   padding: 28px; background: #fff; border: 1px solid var(--borda); border-radius: 12px;
 }
+.login-logo { width: 56px; height: 56px; object-fit: contain; align-self: center; }
 .login-card h1 { margin: 0 0 12px; color: var(--verde-escuro); font-size: 23px; }
+.login-subtitle { margin: -10px 0 8px; color: var(--cinza); font-size: 14px; text-align: center; }
 .login-card label { color: var(--verde-escuro); font-size: 14px; font-weight: 700; }
 .login-card input {
   width: 100%; padding: 10px 12px; border: 1px solid var(--borda); border-radius: 6px;
   font: inherit;
 }
+.password-field { position: relative; }
+.password-field input { padding-right: 44px; }
+.password-toggle {
+  position: absolute; top: 50%; right: 8px; display: grid; place-items: center;
+  width: 28px; height: 28px; padding: 3px; transform: translateY(-50%);
+  border: 0; border-radius: 4px; background: transparent; color: var(--cinza); cursor: pointer;
+}
+.password-toggle:hover { background: var(--verde-claro); color: var(--verde-escuro); }
+.password-toggle svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; }
 .login-card input:focus { outline: 2px solid var(--verde-claro); border-color: var(--verde); }
 .login-card .error { margin: 4px 0; }
+.login-help { margin: 0; color: var(--cinza); font-size: 12px; text-align: center; }
 #login-screen[hidden] { display: none; }
 .auth-configured #app-shell { display: none; }
 .auth-configured #login-screen { display: grid; }
@@ -267,6 +279,10 @@ table.schedule .num, table.schedule th.num { text-align: right; }
 
 @media (max-width: 720px) {
   .topbar { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .topbar-title h1 { font-size: 16px; }
+  .auth-user { margin-left: 0; max-width: 100%; flex-wrap: wrap; gap: 6px; font-size: 12px; }
+  #auth-user-label { overflow-wrap: anywhere; }
+  .auth-user .btn-secondary { padding: 5px 10px; font-size: 12px; }
   .gantt-row, .gantt-months { flex-direction: column; align-items: stretch; gap: 4px; }
   .gantt-label { flex: none; }
   .gantt-months .gantt-label { display: none; }

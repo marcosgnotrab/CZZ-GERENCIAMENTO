@@ -3615,6 +3615,7 @@ function initAuthUi() {
   var userLabel = document.getElementById('auth-user-label');
   var email = document.getElementById('login-email');
   var password = document.getElementById('login-password');
+  var passwordToggle = document.getElementById('login-password-toggle');
 
   function showError(message) {
     errorBox.textContent = message || '';
@@ -3628,6 +3629,7 @@ function initAuthUi() {
     shell.hidden = true;
     login.hidden = false;
     userBox.hidden = true;
+    email.focus();
   }
 
   function enterApp(profile) {
@@ -3664,14 +3666,22 @@ function initAuthUi() {
 
   login.hidden = false;
   shell.hidden = true;
+  email.focus();
+  passwordToggle.addEventListener('click', function () {
+    var showPassword = password.type === 'password';
+    password.type = showPassword ? 'text' : 'password';
+    passwordToggle.setAttribute('aria-label', showPassword ? 'Ocultar senha' : 'Mostrar senha');
+  });
   form.addEventListener('submit', function (event) {
     event.preventDefault();
     showError('');
+    submit.textContent = 'Entrando…';
     submit.disabled = true;
     supabase.entrar(email.value, password.value).then(loadProfile).catch(function (err) {
       if (err && err.status === 404) return rejectMissingProfile();
       displayAuthError(err);
     }).finally(function () {
+      submit.textContent = 'Entrar';
       submit.disabled = false;
       password.value = '';
     });
@@ -3681,7 +3691,6 @@ function initAuthUi() {
       showLogin();
       showError('');
       password.value = '';
-      email.focus();
     });
   });
 

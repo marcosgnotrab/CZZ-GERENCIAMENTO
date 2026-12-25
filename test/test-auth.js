@@ -6,6 +6,8 @@ const path = require('path');
 const vm = require('vm');
 const app = require(path.join(__dirname, '..', 'app.js'));
 const clientSource = fs.readFileSync(path.join(__dirname, '..', 'supabase-client.js'), 'utf8');
+const indexSource = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+const appSource = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
 
 let checks = 0;
 function check(label, actual, expected) {
@@ -50,6 +52,25 @@ function savedSession(ctx, expiresAt) {
 }
 
 async function run() {
+  console.log('=== Microcorrecoes da tela de login ===');
+  const loginCard = indexSource.match(/<form id="login-form"[\s\S]*?<\/form>/);
+  check('cartao de login mostra logo e contexto da equipe',
+    !!loginCard && /src="icon\.svg"/.test(loginCard[0]) &&
+      /Acesso da equipe Concretizze/.test(loginCard[0]), true);
+  check('senha tem botao de mostrar/ocultar com aria-label',
+    !!loginCard && /<button[^>]*type="button"[^>]*aria-label="Mostrar senha"/.test(loginCard[0]), true);
+  check('cartao informa como obter ajuda de acesso',
+    !!loginCard && /Problemas de acesso\? Fale com o administrador\./.test(loginCard[0]), true);
+  check('fluxo de envio mostra estado Entrando',
+    /submit\.textContent = 'Entrando…';\s*submit\.disabled = true;/.test(appSource) &&
+      /submit\.textContent = 'Entrar';\s*submit\.disabled = false;/.test(appSource), true);
+  check('botao de senha alterna tipo e nome acessivel',
+    /password\.type = showPassword \? 'text' : 'password';/.test(appSource) &&
+      /passwordToggle\.setAttribute\('aria-label', showPassword \? 'Ocultar senha' : 'Mostrar senha'\);/.test(appSource), true);
+  check('tela de login foca programaticamente o campo de e-mail',
+    /login\.hidden = false;\s*shell\.hidden = true;\s*email\.focus\(\);/.test(appSource) &&
+      /function showLogin\(\)[\s\S]*?login\.hidden = false;[\s\S]*?email\.focus\(\);/.test(appSource), true);
+
   console.log('=== Cliente REST ===');
   check('sem configuracao, cliente nulo', setup({ config: {} }).api, null);
   {
