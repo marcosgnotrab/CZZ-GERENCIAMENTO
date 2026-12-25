@@ -31,6 +31,11 @@ Estas regras valem para qualquer agente de IA (Antigravity/agy, Copilot ou outro
 - Identidade visual vigente é a ANTERIOR da Concretizze (verde #587060, dourado #b48d53). Não troque cores, logo ou tipografia sem instrução explícita.
 - Os dados do usuário ficam no navegador (localStorage). Não envie dados para serviços externos nem adicione chamadas de rede novas.
 
+## Avaliação UX (regra permanente do Marcos, 25/12/2026)
+
+- Toda tela ou interface criada ou alterada neste repositório é avaliada, na spec e na entrega, pelos **princípios de hierarquia da informação** (escala tipográfica consistente; cor/contraste como sinal, com o selo de status falando antes do texto; ordem de leitura clara; proximidade/agrupamento; divulgação progressiva; **uma única ação primária por tela**) e pelas **10 heurísticas de Nielsen** (visibilidade do status, mundo real, controle e liberdade, consistência, prevenção de erros, reconhecimento em vez de memorização, eficiência, minimalismo, recuperação de erros, ajuda).
+- A auto-revisão do PR declara, item a item, o que essa avaliação mudou na entrega. **Na dúvida se a regra se aplica a uma mudança, ela se aplica.**
+
 ## Segurança (regras negativas)
 
 - NUNCA leia, imprima ou envie para fora arquivos de segredo: `.env`, chaves (`.pem`, `.key`), credenciais ou tokens — nem mesmo "só para conferir".
