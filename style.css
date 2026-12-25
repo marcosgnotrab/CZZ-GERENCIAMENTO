@@ -220,6 +220,15 @@ h3 { color: var(--verde-escuro); margin: 26px 0 10px; font-size: 16px;
 }
 .remote-project-context strong { color: var(--verde-escuro); font-size: 15px; }
 .toolbar .remote-project-context { align-self: center; }
+.remote-sync { min-height: 44px; display: inline-flex; align-items: center;
+  border-radius: 999px; padding: 8px 12px; font-size: 13px; font-weight: 700;
+  border: 1px solid transparent; }
+.remote-sync.sync-offline { color: #7a5b22; background: #f6edd8; border-color: #d8c99f; }
+.remote-sync.sync-pending { color: var(--cinza); background: #f1f1ee; border-color: #d8d8d2; }
+.remote-sync.sync-online { color: var(--verde-escuro); background: #edf3ed; border-color: #b9c6ba; }
+.sync-overlap { margin: 8px 0; padding: 12px 14px; border: 1px solid #d8c99f;
+  border-left: 4px solid var(--dourado); border-radius: 8px; background: #f6edd8;
+  color: #4f421f; }
 .projects-empty {
   padding: 28px; text-align: center; background: #fff;
   border: 1px solid var(--borda); border-radius: 10px;

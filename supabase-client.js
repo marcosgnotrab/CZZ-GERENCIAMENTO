@@ -66,6 +66,24 @@
     return { apikey: apiKey, 'Content-Type': 'application/json' };
   }
 
+  function remoteHeaders(session) {
+    return {
+      apikey: apiKey,
+      Authorization: 'Bearer ' + session.access_token,
+      'Content-Type': 'application/json',
+      Accept: 'application/json'
+    };
+  }
+
+  function authorizedSession() {
+    return sessaoAtual().then(function (session) {
+      if (!session || !session.access_token) {
+        throw new Error('Sessão remota não disponível.');
+      }
+      return session;
+    });
+  }
+
   function generateObraId() {
     if (global.crypto && typeof global.crypto.randomUUID === 'function') {
       return 'obra-' + global.crypto.randomUUID();
@@ -212,6 +230,100 @@
             return rows;
           });
         });
+      });
+    },
+    baixarObraCompleta: function (obraId) {
+      return authorizedSession().then(function (session) {
+        var id = encodeURIComponent(String(obraId));
+        var tables = ['obra_semanas', 'obra_dias', 'obra_itens', 'obra_registros', 'cronogramas'];
+        return Promise.all(tables.map(function (table) {
+          var url = baseUrl + '/rest/v1/' + table + '?obra_id=eq.' + id +
+            '&order=atualizado_em.desc';
+          if (table === 'obra_semanas') {
+            url = baseUrl + '/rest/v1/obra_semanas?obra_id=eq.' + id;
+          } else if (table === 'obra_dias') {
+            url = baseUrl + '/rest/v1/obra_dias?obra_id=eq.' + id;
+          } else if (table === 'obra_itens') {
+            url = baseUrl + '/rest/v1/obra_itens?obra_id=eq.' + id;
+          } else if (table === 'obra_registros') {
+            url = baseUrl + '/rest/v1/obra_registros?obra_id=eq.' + id;
+          } else {
+            url = baseUrl + '/rest/v1/cronogramas?obra_id=eq.' + id;
+          }
+          return request(url, {
+            method: 'GET',
+            headers: remoteHeaders(session)
+          }).then(function (rows) {
+            if (!Array.isArray(rows)) throw new Error('Resposta inválida ao baixar a obra.');
+            return rows;
+          });
+        })).then(function (groups) {
+          return {
+            obra_semanas: groups[0],
+            obra_dias: groups[1],
+            obra_itens: groups[2],
+            obra_registros: groups[3],
+            cronogramas: groups[4]
+          };
+        });
+      });
+    },
+    baixarObra: function (obraId) {
+      return global.CZZSupabase.baixarObraCompleta(obraId);
+    },
+    upsertRegistro: function (tabela, payload) {
+      return authorizedSession().then(function (session) {
+        return global.CZZSupabase.perfil().then(function (profile) {
+          if (!profile || !profile.usuario_id) {
+            throw new Error('Perfil do usuário não encontrado.');
+          }
+          var body = Object.assign({}, payload || {});
+          body.editado_por = profile.usuario_id;
+          if (!Object.prototype.hasOwnProperty.call(body, 'criado_por')) {
+            body.criado_por = profile.usuario_id;
+          }
+          var allowed = ['obra_semanas', 'obra_dias', 'obra_itens', 'obra_registros', 'cronogramas'];
+          if (allowed.indexOf(tabela) === -1) {
+            throw new Error('Tipo de registro não suportado.');
+          }
+          var conflict = {
+            obra_semanas: 'obra_id,semana',
+            obra_dias: 'obra_id,data',
+            obra_itens: 'id',
+            obra_registros: 'obra_id',
+            cronogramas: 'obra_id'
+          }[tabela];
+          var headers = remoteHeaders(session);
+          headers.Prefer = 'resolution=merge-duplicates';
+          var url = baseUrl + '/rest/v1/' + tabela +
+            '?on_conflict=' + encodeURIComponent(conflict);
+          return request(url, {
+            method: 'POST',
+            headers: headers,
+            body: JSON.stringify(body)
+          });
+        });
+      });
+    },
+    excluirRegistro: function (tabela, chave) {
+      return authorizedSession().then(function (session) {
+        var allowed = ['obra_semanas', 'obra_dias', 'obra_itens', 'obra_registros', 'cronogramas'];
+        if (allowed.indexOf(tabela) === -1) {
+          throw new Error('Tipo de registro não suportado.');
+        }
+        chave = chave || {};
+        var allowedKeys = ['obra_id', 'semana', 'data', 'id'];
+        var query = [];
+        Object.keys(chave).forEach(function (key) {
+          if (allowedKeys.indexOf(key) !== -1) {
+            query.push(key + '=eq.' + encodeURIComponent(String(chave[key])));
+          }
+        });
+        if (!query.length) throw new Error('Chave de exclusão não informada.');
+        return request(baseUrl + '/rest/v1/' + tabela + '?' + query.join('&'), {
+          method: 'DELETE',
+          headers: remoteHeaders(session)
+        }).then(function () { return true; });
       });
     },
     gerarObraId: generateObraId,
