@@ -29,6 +29,24 @@ body {
   background: #fff; border-bottom: 3px solid var(--verde);
   padding: 12px 22px;
 }
+.auth-user { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+#auth-user[hidden] { display: none; }
+.login-screen { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+.login-card {
+  width: min(100%, 420px); display: flex; flex-direction: column; gap: 10px;
+  padding: 28px; background: #fff; border: 1px solid var(--borda); border-radius: 12px;
+}
+.login-card h1 { margin: 0 0 12px; color: var(--verde-escuro); font-size: 23px; }
+.login-card label { color: var(--verde-escuro); font-size: 14px; font-weight: 700; }
+.login-card input {
+  width: 100%; padding: 10px 12px; border: 1px solid var(--borda); border-radius: 6px;
+  font: inherit;
+}
+.login-card input:focus { outline: 2px solid var(--verde-claro); border-color: var(--verde); }
+.login-card .error { margin: 4px 0; }
+#login-screen[hidden] { display: none; }
+.auth-configured #app-shell { display: none; }
+.auth-configured #login-screen { display: grid; }
 .logo { height: 52px; width: auto; }
 .topbar-title h1 { margin: 0; font-size: 22px; color: var(--verde-escuro); letter-spacing: .02em; }
 .topbar-title p { margin: 2px 0 0; font-size: 13px; color: var(--cinza); }

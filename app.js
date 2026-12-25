@@ -3574,6 +3574,123 @@ function renderQuinzenalTab(model, metrics, entries, view) {
 
 /* ============================ Interface (navegador) ============================ */
 
+var USUARIO_ATUAL = null;
+
+function pode(acao) {
+  if (typeof window === 'undefined' || !window.CZZSupabase) return true;
+  var usuario = window.USUARIO_ATUAL || USUARIO_ATUAL;
+  if (!usuario) return false;
+  var permissoes = {
+    'gerenciar-usuarios': ['mestre'],
+    'excluir-consolidado': ['mestre'],
+    'criar-obra': ['mestre', 'gestor'],
+    'editar-obra': ['mestre', 'gestor'],
+    arquivar: ['mestre', 'gestor'],
+    restaurar: ['mestre', 'gestor'],
+    'importar-cronograma': ['mestre', 'gestor'],
+    'lancar-rdo': ['mestre', 'gestor', 'operador'],
+    'editar-semana': ['mestre', 'gestor', 'operador'],
+    ver: ['mestre', 'gestor', 'operador', 'consulta']
+  };
+  return Object.prototype.hasOwnProperty.call(permissoes, acao) &&
+    permissoes[acao].indexOf(usuario.papel) !== -1;
+}
+
+function initAuthUi() {
+  var supabase = typeof window !== 'undefined' && window.CZZSupabase;
+  var login = document.getElementById('login-screen');
+  var shell = document.getElementById('app-shell');
+  if (!supabase) {
+    USUARIO_ATUAL = null;
+    if (typeof window !== 'undefined') window.USUARIO_ATUAL = null;
+    if (login) login.hidden = true;
+    if (shell) shell.hidden = false;
+    return;
+  }
+
+  var form = document.getElementById('login-form');
+  var errorBox = document.getElementById('login-error');
+  var submit = document.getElementById('login-submit');
+  var userBox = document.getElementById('auth-user');
+  var userLabel = document.getElementById('auth-user-label');
+  var email = document.getElementById('login-email');
+  var password = document.getElementById('login-password');
+
+  function showError(message) {
+    errorBox.textContent = message || '';
+    errorBox.hidden = !message;
+  }
+
+  function showLogin() {
+    USUARIO_ATUAL = null;
+    window.USUARIO_ATUAL = null;
+    document.documentElement.classList.add('auth-configured');
+    shell.hidden = true;
+    login.hidden = false;
+    userBox.hidden = true;
+  }
+
+  function enterApp(profile) {
+    USUARIO_ATUAL = profile;
+    window.USUARIO_ATUAL = profile;
+    userLabel.textContent = profile.nome + ' · ' + profile.papel;
+    userBox.hidden = false;
+    login.hidden = true;
+    shell.hidden = false;
+    document.documentElement.classList.remove('auth-configured');
+  }
+
+  function rejectMissingProfile() {
+    return supabase.sair().then(function () {
+      showLogin();
+      showError('Usuário autenticado sem perfil cadastrado. Acesso recusado.');
+    });
+  }
+
+  function loadProfile() {
+    return supabase.perfil().then(function (profile) {
+      if (!profile) return rejectMissingProfile();
+      enterApp(profile);
+    });
+  }
+
+  function displayAuthError(err) {
+    if (err && [400, 401, 422].indexOf(err.status) !== -1) {
+      showError('E-mail ou senha inválidos.');
+    } else {
+      showError('Falha de rede ou do serviço de autenticação. Tente novamente.');
+    }
+  }
+
+  login.hidden = false;
+  shell.hidden = true;
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    showError('');
+    submit.disabled = true;
+    supabase.entrar(email.value, password.value).then(loadProfile).catch(function (err) {
+      if (err && err.status === 404) return rejectMissingProfile();
+      displayAuthError(err);
+    }).finally(function () {
+      submit.disabled = false;
+      password.value = '';
+    });
+  });
+  document.getElementById('btn-logout').addEventListener('click', function () {
+    supabase.sair().then(function () {
+      showLogin();
+      showError('');
+      password.value = '';
+      email.focus();
+    });
+  });
+
+  supabase.sessaoAtual().then(function (session) {
+    if (!session) return;
+    return loadProfile();
+  }).catch(displayAuthError);
+}
+
 function decodeFileText(buffer) {
   var utf8 = new TextDecoder('utf-8').decode(buffer);
   // XER antigo costuma vir em Windows-1252: se o UTF-8 gerar muitos �, tenta 1252
@@ -3585,6 +3702,7 @@ function decodeFileText(buffer) {
 }
 
 function initApp() {
+  initAuthUi();
   var TABS = ['onepage', 'diario', 'painel', 'cronograma', 'curvas', 'desvios',
     'pendencias', 'histogramas', 'quinzenal'];
   var state = {
@@ -4242,6 +4360,7 @@ if (typeof document !== 'undefined') {
 /* Exportações para o teste em Node (mesmo código de produção) */
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
+    pode: pode,
     parseXML: parseXML,
     parseScheduleFile: parseScheduleFile,
     defaultContractualDate: defaultContractualDate,
