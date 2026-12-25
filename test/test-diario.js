@@ -227,8 +227,8 @@ console.log('=== (8) PWA + folha do RDO ===');
   const manifestJson = fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8');
   const man = JSON.parse(manifestJson);
   check('manifest: JSON válido', Array.isArray(man.icons), true);
-  check('manifest: nome', man.name, 'CZZ - Gestão');
-  check('manifest: short_name', man.short_name, 'CZZ Gestão');
+  check('manifest: nome', man.name, 'CZZ - Gerenciamento de Projetos');
+  check('manifest: short_name', man.short_name, 'CZZ - Gerenciamento de Projetos');
   check('manifest: display standalone', man.display, 'standalone');
   check('manifest: theme_color oficial', man.theme_color, '#587060');
   check('manifest: background branco', man.background_color, '#FFFFFF');
@@ -273,7 +273,7 @@ console.log('=== (8) PWA + folha do RDO ===');
   check('index: meta Apple para status bar',
     idx.includes('name="apple-mobile-web-app-status-bar-style" content="default"'), true);
   check('index: título Apple',
-    idx.includes('name="apple-mobile-web-app-title" content="CZZ Gestão"'), true);
+    idx.includes('name="apple-mobile-web-app-title" content="CZZ - Gerenciamento de Projetos"'), true);
   check('index: meta Android para instalação',
     idx.includes('name="mobile-web-app-capable" content="yes"'), true);
   check('index: aba Diário', idx.includes('id="tab-diario"'), true);

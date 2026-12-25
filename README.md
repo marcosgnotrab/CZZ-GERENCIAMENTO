@@ -1,4 +1,4 @@
-# CZZ - Gestão · Gestão de Obras — Fases A (cronograma), B (controle semanal) e Diário de Obras (RDO)
+# CZZ - Gerenciamento de Projetos · Gestão de Obras — Fases A (cronograma), B (controle semanal) e Diário de Obras (RDO)
 
 App web estático da Concretizze, réplica do motor de cronograma estudado na KSP,
 com as fórmulas fechadas na spec da Fase A (14/12/2026). Status do projeto: **preliminar**.
@@ -201,7 +201,7 @@ para vazio, sem perda.
 
 ### PWA básico
 
-`manifest.json` (nome "CZZ - Gestão", display standalone, `theme_color` #587060,
+`manifest.json` (nome "CZZ - Gerenciamento de Projetos", display standalone, `theme_color` #587060,
 fundo #FFFFFF) + `sw.js` (service worker conservador: cache versionado dos arquivos
 do app, cache-first só para GET same-origin dos arquivos do app, rede como fallback
 com atualização do cache em segundo plano; registro defensivo — se não for suportado,
