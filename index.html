@@ -22,13 +22,25 @@
 <body>
 <section id="login-screen" class="login-screen" hidden>
   <form id="login-form" class="login-card">
+    <img src="icon.svg" alt="" class="login-logo">
     <h1>CZZ - Gerenciamento de Projetos</h1>
+    <p class="login-subtitle">Acesso da equipe Concretizze</p>
     <label for="login-email">E-mail</label>
     <input id="login-email" name="email" type="email" autocomplete="username" required>
     <label for="login-password">Senha</label>
-    <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+    <div class="password-field">
+      <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+      <button id="login-password-toggle" type="button" class="password-toggle"
+        aria-label="Mostrar senha">
+        <svg aria-hidden="true" viewBox="0 0 24 24" focusable="false">
+          <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path>
+          <circle cx="12" cy="12" r="3"></circle>
+        </svg>
+      </button>
+    </div>
     <p id="login-error" class="error" role="alert" aria-live="polite" hidden></p>
     <button id="login-submit" type="submit" class="btn-primary">Entrar</button>
+    <p class="login-help">Problemas de acesso? Fale com o administrador.</p>
   </form>
 </section>
 <div id="app-shell">
