@@ -3781,7 +3781,12 @@ function initApp() {
     search: '',
     sort: 'atualizado',
     expandedId: null,
-    obras: []
+    obras: [],
+    loading: false,
+    loadError: '',
+    notice: null,
+    lastSaved: null,
+    openedProjectName: ''
   };
   var supabase = typeof window !== 'undefined' && window.CZZSupabase;
 
@@ -3798,9 +3803,12 @@ function initApp() {
 
   function formatProjectDate(value) {
     if (!value) return 'não informada';
-    var parts = String(value).split('-');
-    if (parts.length === 3) return parts[2] + '/' + parts[1] + '/' + parts[0];
-    return String(value);
+    var raw = String(value);
+    var parts = raw.slice(0, 10).split('-');
+    if (parts.length !== 3) return raw;
+    var date = parts[2] + '/' + parts[1] + '/' + parts[0];
+    var time = raw.match(/T(\d{2}:\d{2})/);
+    return date + (time ? ' ' + time[1] : '');
   }
 
   function setProjectsError(message) {
@@ -3813,20 +3821,24 @@ function initApp() {
   function renderProjectFicha(obra) {
     var editable = pode('editar-obra');
     var p = obraParaProjetoLocal(obra);
-    var fields = [
+    var identityFields = [
       ['projeto', 'PROJETO', 'text', p.projeto],
       ['contrato_numero', 'CONTRATO Nº', 'text', obra.contrato_numero || p.contratoNumero],
       ['obra', 'OBRA', 'text', p.obra],
-      ['cliente', 'CLIENTE', 'text', obra.cliente || ''],
+      ['cliente', 'CLIENTE', 'text', obra.cliente || '']
+    ];
+    var scheduleFields = [
       ['inicio_obra', 'INÍCIO', 'date', p.inicioObra],
       ['termino_obra', 'TÉRMINO', 'date', p.terminoObra],
       ['data_relatorio', 'DATA DO RELATÓRIO', 'date', p.dataRelatorio]
     ];
-    var inputs = fields.map(function (field) {
-      return '<label>' + field[1] +
-        '<input type="' + field[2] + '" data-projeto-ficha="' + field[0] + '"' +
-        ' value="' + esc(field[3]) + '"' + (editable ? '' : ' readonly') + '></label>';
-    }).join('');
+    function renderFields(fields) {
+      return fields.map(function (field) {
+        return '<label>' + field[1] +
+          '<input type="' + field[2] + '" data-projeto-ficha="' + field[0] + '"' +
+          ' value="' + esc(field[3]) + '"' + (editable ? '' : ' readonly') + '></label>';
+      }).join('');
+    }
     var status = '<label>STATUS' +
       '<select data-projeto-ficha="status"' + (editable ? '' : ' disabled') + '>' +
       ['ativa', 'pausada', 'concluida'].map(function (valor) {
@@ -3834,23 +3846,32 @@ function initApp() {
           (String(obra.status || 'ativa') === valor ? ' selected' : '') + '>' +
           valor.charAt(0).toUpperCase() + valor.slice(1) + '</option>';
       }).join('') + '</select></label>';
-    var actions = '';
+    var savedLabel = remoteProjectUi.lastSaved && remoteProjectUi.lastSaved.id === obra.id
+      ? '<span class="project-saved" role="status">Salvo às ' +
+        remoteProjectUi.lastSaved.time + '</span>'
+      : '';
+    var actions = '<div class="project-expand-top">' +
+      '<button type="button" class="btn-primary" data-project-action="open" data-project-id="' +
+      esc(obra.id) + '">Abrir projeto</button></div>';
+    var footerActions = '';
     if (editable) {
-      actions += '<button type="button" class="btn-primary" data-project-action="save" data-project-id="' +
-        esc(obra.id) + '">Salvar</button>';
+      footerActions += '<button type="button" class="btn-primary" data-project-action="save" data-project-id="' +
+        esc(obra.id) + '">Salvar</button>' + savedLabel;
     }
     if (remoteProjectUi.view === 'arquivados' && pode('restaurar')) {
-      actions += '<button type="button" class="btn-secondary" data-project-action="restore" data-project-id="' +
+      footerActions += '<button type="button" class="btn-secondary" data-project-action="restore" data-project-id="' +
         esc(obra.id) + '">Restaurar</button>';
     }
     if (remoteProjectUi.view === 'ativos' && pode('arquivar')) {
-      actions += '<button type="button" class="btn-secondary" data-project-action="archive" data-project-id="' +
+      footerActions += '<button type="button" class="btn-tertiary" data-project-action="archive" data-project-id="' +
         esc(obra.id) + '">Arquivar</button>';
     }
-    actions += '<button type="button" class="btn-secondary" data-project-action="open" data-project-id="' +
-      esc(obra.id) + '">Abrir projeto</button>';
-    return '<div class="project-expand"><div class="project-form-grid">' + inputs + status +
-      '</div><div class="project-expand-actions">' + actions + '</div></div>';
+    return '<div class="project-expand">' + actions +
+      '<h3 class="project-group-title">Identificação</h3>' +
+      '<div class="project-form-grid">' + renderFields(identityFields) + '</div>' +
+      '<h3 class="project-group-title">Prazos e status</h3>' +
+      '<div class="project-form-grid">' + renderFields(scheduleFields) + status + '</div>' +
+      '<div class="project-expand-actions">' + footerActions + '</div></div>';
   }
 
   function renderProjects() {
@@ -3858,23 +3879,35 @@ function initApp() {
     var viewArchived = remoteProjectUi.view === 'arquivados';
     var filtered = filtrarObras(remoteProjectUi.obras, remoteProjectUi.search);
     filtered = ordenarObras(filtered, remoteProjectUi.sort);
+    var statusClasses = {
+      ativa: 'status-ativa',
+      pausada: 'status-pausada',
+      concluida: 'status-concluida',
+      arquivada: 'status-arquivada'
+    };
     var cards = filtered.map(function (obra) {
       var expanded = remoteProjectUi.expandedId === obra.id;
       return '<article class="project-card' + (viewArchived ? ' project-status-archived' : '') + '">' +
         '<div class="project-card-head"><div class="project-card-title">' +
         '<h2>' + esc(obra.projeto || 'Projeto sem nome') + '</h2>' +
-        '<p>Obra: ' + esc(obra.obra || 'não informada') + '</p>' +
+        '<span class="project-status-badge ' + (statusClasses[obra.status] || 'status-arquivada') + '">' +
+        esc(obra.status || 'ativa') + '</span>' +
+        '<p>Obra: ' + esc(obra.obra || 'não informada') +
+        ' · Cliente: ' + esc(obra.cliente || 'não informado') + '</p>' +
         '<p>Contrato: ' + esc(obra.contrato_numero || 'não informado') + '</p>' +
-        '<div class="project-seals">' +
-        '<span class="project-seal">Status: ' + esc(obra.status || 'ativa') + '</span>' +
-        '<span class="project-seal">Relatório: ' + formatProjectDate(obra.data_relatorio) + '</span>' +
-        '<span class="project-seal">Atualizado: ' + formatProjectDate(obra.atualizado_em) + '</span>' +
-        '</div></div><div class="project-card-actions">' +
+        '<div class="project-meta"><span>Relatório: ' + formatProjectDate(obra.data_relatorio) +
+        '</span><span>Atualizado: ' + formatProjectDate(obra.atualizado_em) +
+        '</span></div></div><div class="project-card-actions">' +
         '<button type="button" class="btn-secondary" data-project-action="toggle" data-project-id="' +
         esc(obra.id) + '">' + (expanded ? 'Fechar' : 'Abrir') + '</button>' +
         '</div></div>' + (expanded ? renderProjectFicha(obra) : '') + '</article>';
     }).join('');
-    if (!cards) {
+    if (remoteProjectUi.loading) {
+      cards = '<div class="projects-empty" role="status">Carregando projetos…</div>';
+    } else if (remoteProjectUi.loadError) {
+      cards = '<div class="projects-empty"><p class="error">' + esc(remoteProjectUi.loadError) + '</p>' +
+        '<button type="button" class="btn-secondary" data-project-action="retry">Tentar de novo</button></div>';
+    } else if (!cards) {
       cards = '<div class="projects-empty"><p>' +
         (viewArchived ? 'Nenhum projeto arquivado' : 'Nenhum projeto ativo ainda') +
         '</p>' + (!viewArchived && pode('criar-obra')
@@ -3884,14 +3917,25 @@ function initApp() {
     var novoButton = pode('criar-obra')
       ? '<button type="button" class="btn-primary" data-project-action="new">Novo Projeto</button>'
       : '';
+    var resultCount = remoteProjectUi.search.trim()
+      ? '<p class="project-result-count" role="status">' + filtered.length + ' resultados</p>'
+      : '';
+    var notice = remoteProjectUi.notice
+      ? '<p class="project-notice" role="status">' + esc(remoteProjectUi.notice.message) +
+        '<button type="button" class="btn-secondary" data-project-action="undo">Desfazer</button></p>'
+      : '';
+    var title = viewArchived
+      ? 'Projetos Arquivados · ' + remoteProjectUi.obras.length
+      : 'Projetos · ' + remoteProjectUi.obras.length + ' ativos';
     projectsContent.innerHTML =
-      '<div class="projects-head"><h1>' + (viewArchived ? 'Projetos Arquivados' : 'Projetos') + '</h1>' +
+      '<div class="projects-head"><h1>' + title + '</h1>' +
       '<div class="projects-actions">' +
       (viewArchived
         ? '<button type="button" class="btn-secondary" data-project-action="active-view">← Projetos</button>'
         : '<button type="button" class="btn-secondary" data-project-action="archived-view">Projetos Arquivados</button>') +
       novoButton + '</div></div>' +
       '<p class="error" data-project-error hidden></p>' +
+      notice +
       '<div class="projects-toolbar">' +
       '<input type="search" data-project-search placeholder="Buscar por projeto, obra ou contrato" value="' +
       esc(remoteProjectUi.search) + '">' +
@@ -3900,12 +3944,15 @@ function initApp() {
       '>Atualização (mais recente)</option>' +
       '<option value="nome"' + (remoteProjectUi.sort === 'nome' ? ' selected' : '') +
       '>Nome do projeto</option></select></div>' +
-      '<div class="project-list">' + cards + '</div>';
+      resultCount + '<div class="project-list">' + cards + '</div>';
   }
 
   function carregarObras() {
     if (!supabase) return;
     setProjectsError('');
+    remoteProjectUi.loading = true;
+    remoteProjectUi.loadError = '';
+    renderProjects();
     var promise;
     if (remoteProjectUi.view === 'arquivados') {
       promise = supabase.listarObras('arquivada');
@@ -3917,6 +3964,7 @@ function initApp() {
       ]).then(function (grupos) { return grupos[0].concat(grupos[1], grupos[2]); });
     }
     promise.then(function (obras) {
+      remoteProjectUi.loading = false;
       remoteProjectUi.obras = obrasAtivas(obras);
       if (remoteProjectUi.view === 'arquivados') {
         remoteProjectUi.obras = Array.isArray(obras)
@@ -3925,7 +3973,10 @@ function initApp() {
       }
       renderProjects();
     }).catch(function (err) {
-      setProjectsError(err && err.message ? err.message : 'Não foi possível carregar os projetos.');
+      remoteProjectUi.loading = false;
+      remoteProjectUi.loadError = err && err.message
+        ? err.message
+        : 'Não foi possível carregar os projetos.';
       renderProjects();
     });
   }
@@ -3938,7 +3989,7 @@ function initApp() {
     if (importScreen) importScreen.hidden = true;
     if (appScreen) appScreen.hidden = true;
     var remoteBack = el('remote-back-row');
-    var remoteBackApp = el('btn-back-projects');
+    var remoteBackApp = el('remote-project-toolbar-context');
     if (remoteBack) remoteBack.hidden = true;
     if (remoteBackApp) remoteBackApp.hidden = true;
     carregarObras();
@@ -3993,11 +4044,14 @@ function initApp() {
       sessionStorage.setItem('czz-gestao:obra-remota-contexto',
         JSON.stringify({ obra_id: obra.id }));
     }
+    remoteProjectUi.openedProjectName = obra.obra || obra.projeto || 'Projeto sem nome';
+    el('remote-context-import').textContent = remoteProjectUi.openedProjectName;
+    el('remote-context-app').textContent = remoteProjectUi.openedProjectName;
     projectsScreen.hidden = true;
     importScreen.hidden = false;
     appScreen.hidden = true;
     var remoteBack = el('remote-back-row');
-    var remoteBackApp = el('btn-back-projects');
+    var remoteBackApp = el('remote-project-toolbar-context');
     if (remoteBack) remoteBack.hidden = false;
     if (remoteBackApp) remoteBackApp.hidden = true;
     showStep(1);
@@ -4009,6 +4063,20 @@ function initApp() {
       if (!button) return;
       var action = button.getAttribute('data-project-action');
       var id = button.getAttribute('data-project-id');
+      if (action === 'retry') {
+        carregarObras();
+        return;
+      }
+      if (action === 'undo' && remoteProjectUi.notice) {
+        var undo = remoteProjectUi.notice;
+        supabase.atualizarObra(undo.id, { status: undo.status }).then(function () {
+          remoteProjectUi.notice = null;
+          carregarObras();
+        }).catch(function (err) {
+          setProjectsError(err && err.message ? err.message : 'Não foi possível desfazer a alteração.');
+        });
+        return;
+      }
       if (action === 'new') {
         renderNovoProjeto();
         return;
@@ -4068,6 +4136,12 @@ function initApp() {
         var campos = projetoDbPayload(projeto);
         setProjectsError('');
         supabase.atualizarObra(id, campos).then(function () {
+          var now = new Date();
+          remoteProjectUi.lastSaved = {
+            id: id,
+            time: String(now.getHours()).padStart(2, '0') + ':' +
+              String(now.getMinutes()).padStart(2, '0')
+          };
           carregarObras();
         }).catch(function (err) {
           setProjectsError(err && err.message ? err.message : 'Não foi possível salvar o projeto.');
@@ -4075,9 +4149,16 @@ function initApp() {
         return;
       }
       if (action === 'archive') {
-        if (!pode('arquivar') || !window.confirm('Arquivar este projeto?')) return;
+        if (!pode('arquivar')) return;
+        var archived = remoteProjectUi.obras.filter(function (obra) { return obra.id === id; })[0];
+        if (!archived) return;
         supabase.atualizarObra(id, { status: 'arquivada' }).then(function () {
           remoteProjectUi.expandedId = null;
+          remoteProjectUi.notice = {
+            message: 'Projeto arquivado.',
+            id: id,
+            status: archived.status || 'ativa'
+          };
           carregarObras();
         }).catch(function (err) {
           setProjectsError(err && err.message ? err.message : 'Não foi possível arquivar o projeto.');
@@ -4085,9 +4166,14 @@ function initApp() {
         return;
       }
       if (action === 'restore') {
-        if (!pode('restaurar') || !window.confirm('Restaurar este projeto como ativo?')) return;
+        if (!pode('restaurar')) return;
         supabase.atualizarObra(id, { status: 'ativa' }).then(function () {
           remoteProjectUi.expandedId = null;
+          remoteProjectUi.notice = {
+            message: 'Projeto restaurado.',
+            id: id,
+            status: 'arquivada'
+          };
           carregarObras();
         }).catch(function (err) {
           setProjectsError(err && err.message ? err.message : 'Não foi possível restaurar o projeto.');
@@ -4660,7 +4746,7 @@ function initApp() {
         importScreen.hidden = true;
         appScreen.hidden = false;
         if (supabase) {
-          var remoteBackToolbar = el('btn-back-projects');
+          var remoteBackToolbar = el('remote-project-toolbar-context');
           if (remoteBackToolbar) remoteBackToolbar.hidden = false;
         }
         recompute();

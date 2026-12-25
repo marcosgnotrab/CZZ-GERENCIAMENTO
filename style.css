@@ -133,12 +133,14 @@ h3 { color: var(--verde-escuro); margin: 26px 0 10px; font-size: 16px;
 .projects-head h1 { margin: 0; color: var(--verde-escuro); }
 .projects-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .projects-toolbar {
+  position: sticky; top: 0; z-index: 5;
   display: grid; grid-template-columns: minmax(220px, 1fr) 220px;
-  gap: 10px; margin: 12px 0 18px;
+  gap: 10px; margin: 12px 0 18px; padding: 8px 0;
+  background: var(--fundo);
 }
 .projects-toolbar input, .projects-toolbar select {
   width: 100%; font: inherit; padding: 9px 11px;
-  border: 1px solid var(--borda); border-radius: 6px; background: #fff;
+  min-height: 44px; border: 1px solid var(--borda); border-radius: 6px; background: #fff;
 }
 .project-list { display: grid; gap: 10px; }
 .project-card {
@@ -152,12 +154,21 @@ h3 { color: var(--verde-escuro); margin: 26px 0 10px; font-size: 16px;
 .project-card-title { min-width: 0; }
 .project-card-title h2 { margin: 0 0 3px; font-size: 18px; }
 .project-card-title p { margin: 2px 0; color: var(--cinza); }
+.project-status-badge {
+  display: inline-block; margin: 5px 0; padding: 4px 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 700; text-transform: capitalize;
+}
+.status-ativa { color: #fff; background: var(--verde); }
+.status-pausada { color: #fff; background: var(--dourado-escuro); }
+.status-concluida { color: #fff; background: #6e6a61; }
+.status-arquivada { color: #55534d; background: #e5e2da; border: 1px solid #c9c4b8; }
 .project-card-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-.project-seals { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
-.project-seal {
-  font-size: 12px; padding: 3px 8px; border-radius: 999px;
-  background: var(--verde-claro); color: var(--verde-escuro);
-  border: 1px solid var(--verde-medio);
+.project-meta { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 6px;
+  color: var(--cinza); font-size: 12px; }
+.project-expand-top { margin: 0 0 16px; }
+.project-group-title {
+  margin: 18px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--borda);
+  color: var(--verde-escuro); font-size: 14px;
 }
 .project-expand {
   margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--borda);
@@ -168,13 +179,35 @@ h3 { color: var(--verde-escuro); margin: 26px 0 10px; font-size: 16px;
 .project-form-grid label { display: flex; flex-direction: column; gap: 4px;
   color: var(--verde-escuro); font-size: 13px; font-weight: 700; }
 .project-form-grid input, .project-form-grid select {
-  width: 100%; font: inherit; padding: 9px 11px;
+  width: 100%; min-height: 44px; font: inherit; padding: 9px 11px;
   border: 1px solid var(--borda); border-radius: 6px; background: #fff;
 }
 .project-form-grid input[readonly], .project-form-grid select:disabled {
   background: #f1f0ea; color: var(--cinza);
 }
-.project-expand-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.project-expand-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.project-saved { color: var(--verde-escuro); font-size: 13px; font-weight: 600; }
+.project-result-count { margin: -10px 0 12px; color: var(--cinza); font-size: 13px; }
+.project-notice {
+  display: flex; align-items: center; gap: 12px; padding: 10px 14px;
+  color: var(--verde-escuro); background: var(--verde-claro);
+  border: 1px solid var(--verde-medio); border-radius: 8px;
+}
+.project-notice button { margin-left: auto; }
+.btn-tertiary {
+  padding: 8px 12px; border: 0; background: transparent; color: var(--cinza);
+  text-decoration: underline; cursor: pointer; font: inherit;
+}
+.btn-tertiary:hover { color: var(--verde-escuro); }
+.project-card-actions button, .project-expand-top button,
+.project-expand-actions button, .project-notice button { min-height: 44px; }
+.remote-project-context {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
+  padding: 9px 12px; background: var(--verde-claro);
+  border: 1px solid var(--verde-medio); border-radius: 8px;
+}
+.remote-project-context strong { color: var(--verde-escuro); font-size: 15px; }
+.toolbar .remote-project-context { align-self: center; }
 .projects-empty {
   padding: 28px; text-align: center; background: #fff;
   border: 1px solid var(--borda); border-radius: 10px;

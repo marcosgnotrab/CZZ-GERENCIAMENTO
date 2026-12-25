@@ -52,9 +52,10 @@
 
   <!-- Tela inicial em 2 etapas -->
   <section id="import-screen">
-    <p id="remote-back-row" class="back-row" hidden>
+    <div id="remote-back-row" class="remote-project-context" hidden>
       <button type="button" id="btn-back-projects-import" class="btn-secondary">← Projetos</button>
-    </p>
+      <strong id="remote-context-import"></strong>
+    </div>
     <!-- Etapa 1 — Dados do projeto (formulário renderizado pelo app.js) -->
     <div id="step-projeto"></div>
 
@@ -81,7 +82,10 @@
   <!-- App -->
   <section id="app-screen" hidden>
     <div class="toolbar">
-      <button type="button" id="btn-back-projects" class="btn-secondary" hidden>← Projetos</button>
+      <div id="remote-project-toolbar-context" class="remote-project-context" hidden>
+        <button type="button" id="btn-back-projects" class="btn-secondary">← Projetos</button>
+        <strong id="remote-context-app"></strong>
+      </div>
       <label>Data de status
         <input type="date" id="status-date">
       </label>

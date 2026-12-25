@@ -6,6 +6,9 @@ const path = require('path');
 const vm = require('vm');
 const app = require(path.join(__dirname, '..', 'app.js'));
 const clientSource = fs.readFileSync(path.join(__dirname, '..', 'supabase-client.js'), 'utf8');
+const appSource = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+const styleSource = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
+const htmlSource = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 
 let checks = 0;
 function check(label, actual, expected) {
@@ -144,6 +147,51 @@ async function run() {
   check('mestre arquiva', app.pode('arquivar'), true);
   check('mestre restaura', app.pode('restaurar'), true);
   delete global.window;
+
+  console.log('=== Emendas de apresentação da revisão ===');
+  check('E4: arquivar/restaurar sem modal e com Desfazer',
+    !appSource.includes("window.confirm('Arquivar") &&
+      !appSource.includes("window.confirm('Restaurar") &&
+      appSource.includes('data-project-action="undo"') &&
+      appSource.includes('supabase.atualizarObra(undo.id, { status: undo.status })'),
+    true);
+  check('E1: título exibe contagem de ativos/arquivados',
+    appSource.includes("'Projetos · ' + remoteProjectUi.obras.length + ' ativos'") &&
+      appSource.includes("'Projetos Arquivados · ' + remoteProjectUi.obras.length"),
+    true);
+  check('E2: selo por status colorido e card mostra Cliente com Obra',
+    appSource.includes('project-status-badge') &&
+      appSource.includes(' · Cliente: ') &&
+      styleSource.includes('.status-ativa') &&
+      styleSource.includes('.status-pausada') &&
+      styleSource.includes('.status-concluida') &&
+      styleSource.includes('.status-arquivada'),
+    true);
+  check('E3: carregamento, erro e botão Tentar de novo',
+    appSource.includes('Carregando projetos…') &&
+      appSource.includes('Tentar de novo') &&
+      appSource.includes("if (action === 'retry')"),
+    true);
+  check('E5: ficha separa Identificação de Prazos e status',
+    appSource.includes('Identificação') &&
+      appSource.includes('Prazos e status'),
+    true);
+  check('E6: Abrir projeto primário no topo e Salvo às HH:MM; Arquivar discreto',
+    appSource.includes('project-expand-top') &&
+      appSource.includes('Salvo às ') &&
+      appSource.includes('class="btn-tertiary" data-project-action="archive"'),
+    true);
+  check('E7: busca sticky, contador de resultados e alvos de 44px',
+    styleSource.includes('position: sticky') &&
+      appSource.includes("' resultados</p>'") &&
+      styleSource.includes('min-height: 44px'),
+    true);
+  check('E9: faixa contextual mostra nome da obra no import e no app',
+    htmlSource.includes('id="remote-context-import"') &&
+      htmlSource.includes('id="remote-context-app"') &&
+      appSource.includes("el('remote-context-import').textContent") &&
+      appSource.includes("el('remote-context-app').textContent"),
+    true);
 
   console.log('\nTODOS OS TESTES PASSARAM (' + checks + ' verificacoes)');
 }
