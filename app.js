@@ -2905,7 +2905,7 @@ function renderOnePage(model, metrics, entries) {
   // Bloco 16 — Rodapé
   h += '<p class="op-foot">Elaborado por: ' + esc(e.meta.responsavel || '—') +
     ' · Revisão ' + (e.rev || 0) + ' · Emissão: ' + fmtDate(new Date()) +
-    ' · Semana ' + (weekNo || '—') + ' · CZZ - Gestão</p>' +
+    ' · Semana ' + (weekNo || '—') + ' · CZZ - Gerenciamento de Projetos</p>' +
     '<p class="no-print"><button type="button" class="btn-primary" data-action="print-onepage">' +
     'Imprimir One Page (relatório semanal)</button> ' +
     '<button type="button" class="btn-secondary" data-action="bump-rev">Registrar revisão</button></p>';
@@ -3437,7 +3437,7 @@ function renderDiarioTab(model, metrics, entries, diaISO) {
         }).join('') + '</ul>'
       : '') +
     '<div class="rdo-sign"><div>Responsável pela obra</div><div>Fiscalização/Cliente</div></div>' +
-    '<p class="op-foot">CZZ - Gestão · Diário de ' + fmtDate(selDate) + ' · ' +
+    '<p class="op-foot">CZZ - Gerenciamento de Projetos · Diário de ' + fmtDate(selDate) + ' · ' +
     (fechado ? 'dia fechado' : 'dia em lançamento') + '</p></section>';
   return h;
 }
@@ -4170,7 +4170,7 @@ function initApp() {
   el('btn-export').addEventListener('click', function () {
     if (!state.entries) return;
     var payload = {
-      app: 'CZZ - Gestão', tipo: 'lancamentos-fase-b', versao: 1,
+      app: 'CZZ - Gerenciamento de Projetos', tipo: 'lancamentos-fase-b', versao: 1,
       projeto: state.model ? state.model.name : '',
       exportadoEm: new Date().toISOString(),
       entries: state.entries

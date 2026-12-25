@@ -174,7 +174,7 @@ console.log('=== (e) Exportar/importar JSON preserva os 6 campos ===');
     projeto: 'CANOPUS', contratoNumero: 'CT-77/2026', obra: '4G a 4R e 5G a 5R',
     inicioObra: '2026-05-04', terminoObra: '2026-11-13', dataRelatorio: '2026-08-18'
   };
-  const payload = { app: 'CZZ - Gestão', tipo: 'lancamentos-fase-b', versao: 1, entries: e };
+  const payload = { app: 'CZZ - Gerenciamento de Projetos', tipo: 'lancamentos-fase-b', versao: 1, entries: e };
   const back = app.normalizeEntries(JSON.parse(JSON.stringify(payload)).entries);
   ['projeto', 'contratoNumero', 'obra', 'inicioObra', 'terminoObra', 'dataRelatorio']
     .forEach(function (k) {
