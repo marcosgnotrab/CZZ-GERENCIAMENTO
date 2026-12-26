@@ -1529,7 +1529,8 @@ function emptyEntries() {
     marcosTendencia: {}, recursos: {},
     reprog: { finishDate: '', points: {} },
     subcontratadas: [], fotos: [], progManual: [],
-    dias: {}, okrs: [], baselines: [], baselineVigenteId: ''
+    dias: {}, okrs: [], baselines: [], baselineVigenteId: '',
+    atividades: [], atividadesMeta: null
   };
 }
 function normalizeBaselines(baselines) {
@@ -1631,6 +1632,273 @@ function createBaseline(entries, model, motivo, aprovadaPor, createdAt) {
   applyCurrentBaseline(entries, model);
   return baseline;
 }
+/* ==================== Atividades da obra (D4 / D5 / D6 / D7) ====================
+ * Fonte única das atividades (importadas XML/XER ou cadastradas por campos).
+ * No modo remoto, viaja em obra_registros.dados (mesmo padrão das baselines);
+ * no modo local, fica junto aos demais dados em entries.atividades. */
+function normalizeAtividadeObra(a, idx) {
+  a = a || {};
+  var pesoRaw = (a.peso !== undefined && a.peso !== null && a.peso !== '')
+    ? parseFloat(a.peso) : 0;
+  var pctRaw = (a.percent !== undefined && a.percent !== null && a.percent !== '')
+    ? parseFloat(a.percent) : 0;
+  var nivelRaw = parseInt(a.nivel, 10);
+  var uid = String(a.uid || ('atv-' + (idx !== undefined ? idx + 1 : Date.now().toString(36))));
+  var origem = a.origem === 'importada' ? 'importada' : 'manual';
+  return {
+    uid: uid,
+    codigo: String(a.codigo || ''),
+    descricao: String(a.descricao !== undefined ? a.descricao : (a.name || '')),
+    paiUid: String(a.paiUid || ''),
+    nivel: (!isNaN(nivelRaw) && nivelRaw >= 1) ? nivelRaw : 1,
+    unidade: String(a.unidade || ''),
+    quantidade: (a.quantidade !== undefined && a.quantidade !== null) ? String(a.quantidade) : '',
+    inicio: String(a.inicio || ''),
+    termino: String(a.termino || ''),
+    baselineInicio: String(a.baselineInicio || ''),
+    baselineTermino: String(a.baselineTermino || ''),
+    realInicio: String(a.realInicio || ''),
+    realTermino: String(a.realTermino || ''),
+    peso: (!isNaN(pesoRaw) && pesoRaw >= 0) ? pesoRaw : 0,
+    percent: (!isNaN(pctRaw)) ? clamp(pctRaw, 0, 100) : 0,
+    isMarco: !!a.isMarco,
+    predecessoras: Array.isArray(a.predecessoras) ? a.predecessoras.map(String) : [],
+    recursos: Array.isArray(a.recursos) ? a.recursos.map(String) : [],
+    origem: origem,
+    synthetic: !!a.synthetic
+  };
+}
+function normalizeAtividades(list) {
+  if (!Array.isArray(list)) return [];
+  return list.filter(function (a) { return a && typeof a === 'object'; })
+    .map(function (a, i) { return normalizeAtividadeObra(a, i); });
+}
+function normalizeAtividadesMeta(meta) {
+  if (!meta || typeof meta !== 'object') return null;
+  return {
+    format: String(meta.format || 'manual'),
+    formatLabel: String(meta.formatLabel || 'Atividades da obra'),
+    fileName: String(meta.fileName || ''),
+    name: String(meta.name || ''),
+    statusDate: String(meta.statusDate || ''),
+    projectFinish: String(meta.projectFinish || ''),
+    warnings: Array.isArray(meta.warnings) ? meta.warnings.map(String) : []
+  };
+}
+function atividadesFromModel(model) {
+  if (!model || !Array.isArray(model.activities)) return [];
+  return model.activities.map(function (a, i) {
+    return normalizeAtividadeObra({
+      uid: String(a.uid),
+      codigo: a.code || '',
+      descricao: a.name || '',
+      paiUid: a.parentUid ? String(a.parentUid) : '',
+      nivel: a.level || 1,
+      unidade: a.unidade || '',
+      quantidade: a.quantidade !== undefined ? a.quantidade : '',
+      inicio: a.start ? dateToISO(a.start) : '',
+      termino: a.finish ? dateToISO(a.finish) : '',
+      baselineInicio: a.baselineStart ? dateToISO(a.baselineStart) : '',
+      baselineTermino: a.baselineFinish ? dateToISO(a.baselineFinish) : '',
+      realInicio: a.actualStart ? dateToISO(a.actualStart) : '',
+      realTermino: a.actualFinish ? dateToISO(a.actualFinish) : '',
+      peso: (a.durationH !== undefined && a.durationH !== null) ? Number(a.durationH) : 0,
+      percent: clamp(numOr(a.percent), 0, 100),
+      isMarco: !!a.isMilestone,
+      predecessoras: Array.isArray(a.predecessors) ? a.predecessors.map(String) : [],
+      recursos: Array.isArray(a.resources) ? a.resources.slice() : [],
+      origem: 'importada',
+      synthetic: !!a.synthetic
+    }, i);
+  });
+}
+function atividadesMetaFromModel(model) {
+  if (!model) return null;
+  return normalizeAtividadesMeta({
+    format: model.format || 'manual',
+    formatLabel: model.formatLabel || 'Atividades da obra',
+    fileName: model.fileName || '',
+    name: model.name || '',
+    statusDate: model.statusDate ? dateToISO(model.statusDate) : '',
+    projectFinish: model.projectFinish ? dateToISO(model.projectFinish) : '',
+    warnings: Array.isArray(model.warnings) ? model.warnings.slice() : []
+  });
+}
+/* Lançamento semanal de % realizado por atividade (fonte única em week.avancos). */
+function getAvancoAtividadeNaSemana(entries, uid, statusDate) {
+  if (!entries || !entries.weeks || !uid) return null;
+  var limitKey = statusDate ? weekKeyOf(statusDate) : null;
+  var keys = Object.keys(entries.weeks).sort();
+  var found = null;
+  keys.forEach(function (wk) {
+    if (limitKey && wk > limitKey) return;
+    var w = entries.weeks[wk];
+    if (!w || !w.avancos || typeof w.avancos !== 'object') return;
+    if (!Object.prototype.hasOwnProperty.call(w.avancos, uid)) return;
+    var raw = w.avancos[uid];
+    if (raw === '' || raw === null || raw === undefined) return;
+    var v = parseFloat(raw);
+    if (!isNaN(v)) found = clamp(v, 0, 100);
+  });
+  return found;
+}
+function setAvancoAtividadeNaSemana(entries, wk, uid, valor) {
+  if (!entries || !wk || !uid) return;
+  var week = getWeek(entries, wk);
+  if (!week.avancos || typeof week.avancos !== 'object') week.avancos = {};
+  if (valor === '' || valor === null || valor === undefined) {
+    delete week.avancos[uid];
+    return;
+  }
+  var n = parseFloat(valor);
+  if (isNaN(n)) delete week.avancos[uid];
+  else week.avancos[uid] = clamp(n, 0, 100);
+}
+/* Sintetiza o objeto `model` no formato esperado por computeMetrics e abas
+ * a partir da lista única `entries.atividades` (manual ou importada). */
+function synthesizeModelFromAtividades(entries, opts) {
+  opts = opts || {};
+  if (!entries || !Array.isArray(entries.atividades) || !entries.atividades.length) return null;
+  var list = normalizeAtividades(entries.atividades);
+  var meta = normalizeAtividadesMeta(entries.atividadesMeta);
+  var byUid = Object.create(null);
+  list.forEach(function (a) { byUid[a.uid] = a; });
+
+  // Verifica se a ordem atual já satisfaz todos os vínculos paiUid (caso de XML/XER importado).
+  var stack = [];
+  var orderMatches = true;
+  for (var idx = 0; idx < list.length; idx++) {
+    var cur = list[idx];
+    while (stack.length && stack[stack.length - 1].nivel >= cur.nivel) stack.pop();
+    var inferredParent = stack.length ? stack[stack.length - 1].uid : '';
+    var declaredParent = (cur.paiUid && byUid[cur.paiUid] && cur.paiUid !== cur.uid) ? cur.paiUid : '';
+    if (declaredParent !== inferredParent) {
+      orderMatches = false;
+      break;
+    }
+    stack.push(cur);
+  }
+
+  var ordered;
+  if (orderMatches) {
+    ordered = list.map(function (a) { return { item: a, level: a.nivel }; });
+  } else {
+    var childrenByParent = Object.create(null);
+    var roots = [];
+    list.forEach(function (a) {
+      var p = (a.paiUid && byUid[a.paiUid] && a.paiUid !== a.uid) ? a.paiUid : '';
+      if (!p) roots.push(a);
+      else (childrenByParent[p] = childrenByParent[p] || []).push(a);
+    });
+    ordered = [];
+    var visited = Object.create(null);
+    var walk = function (node, depth) {
+      if (visited[node.uid]) return;
+      visited[node.uid] = true;
+      ordered.push({ item: node, level: depth });
+      (childrenByParent[node.uid] || []).forEach(function (child) {
+        walk(child, depth + 1);
+      });
+    };
+    roots.forEach(function (r) { walk(r, 1); });
+    // Proteção contra ciclos: garante que nenhum nó se perca.
+    list.forEach(function (a) { if (!visited[a.uid]) walk(a, 1); });
+  }
+
+  var statusDate = opts.statusDate || (meta && meta.statusDate ? isoToDate(meta.statusDate) : null);
+  var activities = ordered.map(function (entry) {
+    var a = entry.item;
+    var start = isoToDate(a.inicio);
+    var finish = isoToDate(a.termino);
+    var blStart = isoToDate(a.baselineInicio);
+    var blFinish = isoToDate(a.baselineTermino);
+    // Para atividade manual datada sem baseline congelada, as datas informadas
+    // alimentam diretamente a curva prevista e o Previsto × Realizado (D6/D7).
+    if (a.origem !== 'importada' && !blStart && !blFinish && start && finish) {
+      blStart = start;
+      blFinish = finish;
+    }
+    var weeklyPct = getAvancoAtividadeNaSemana(entries, a.uid, statusDate);
+    return {
+      uid: a.uid,
+      code: a.codigo,
+      name: a.descricao || '(sem descrição)',
+      level: entry.level,
+      isMilestone: !!a.isMarco,
+      start: start,
+      finish: finish,
+      baselineStart: blStart,
+      baselineFinish: blFinish,
+      actualStart: isoToDate(a.realInicio),
+      actualFinish: isoToDate(a.realTermino),
+      durationH: a.peso,
+      percent: weeklyPct !== null ? weeklyPct : a.percent,
+      predecessors: a.predecessoras.slice(),
+      resources: a.recursos.slice(),
+      unidade: a.unidade,
+      quantidade: a.quantidade,
+      origem: a.origem,
+      synthetic: !!a.synthetic
+    };
+  });
+  finalizeHierarchy(activities);
+  var pj = normalizeProjeto(entries.projeto);
+  return {
+    format: meta ? meta.format : 'manual',
+    formatLabel: meta ? meta.formatLabel : 'Atividades da obra (manual)',
+    fileName: meta ? meta.fileName : '',
+    name: (meta && meta.name) || pj.projeto || pj.obra || 'Obra sem cronograma importado',
+    statusDate: meta && meta.statusDate ? isoToDate(meta.statusDate) : null,
+    projectFinish: meta && meta.projectFinish ? isoToDate(meta.projectFinish) : null,
+    activities: activities,
+    warnings: meta ? meta.warnings.slice() : []
+  };
+}
+/* Série apenas de realizado (degrau 1 da Curva S — D7): quando não há
+ * atividades datadas, agrega os lançamentos semanais em week.avancos. */
+function buildRealizedOnlyCurve(entries) {
+  if (!entries || !entries.weeks) return [];
+  var list = normalizeAtividades(entries.atividades);
+  var parentSet = Object.create(null);
+  list.forEach(function (a) { if (a.paiUid) parentSet[a.paiUid] = true; });
+  var leaves = list.filter(function (a) { return !parentSet[a.uid] && !a.isMarco; });
+  var byUid = Object.create(null);
+  list.forEach(function (a) { byUid[a.uid] = a; });
+  var weekKeys = Object.keys(entries.weeks).sort();
+  var points = [];
+  var carried = Object.create(null);
+  weekKeys.forEach(function (wk) {
+    var d = isoToDate(wk);
+    var w = entries.weeks[wk];
+    if (!d || !w || !w.avancos || typeof w.avancos !== 'object') return;
+    var hasAny = false;
+    Object.keys(w.avancos).forEach(function (uid) {
+      var raw = w.avancos[uid];
+      if (raw === '' || raw === null || raw === undefined) return;
+      var v = parseFloat(raw);
+      if (!isNaN(v)) { carried[uid] = clamp(v, 0, 100); hasAny = true; }
+    });
+    if (!hasAny) return;
+    var num = 0, den = 0;
+    if (leaves.length) {
+      leaves.forEach(function (a) {
+        var weight = a.peso > 0 ? a.peso : 1;
+        var pct = Object.prototype.hasOwnProperty.call(carried, a.uid) ? carried[a.uid] : a.percent;
+        num += weight * pct;
+        den += weight;
+      });
+    } else {
+      Object.keys(carried).forEach(function (uid) {
+        var act = byUid[uid];
+        var weight = (act && act.peso > 0) ? act.peso : 1;
+        num += weight * carried[uid];
+        den += weight;
+      });
+    }
+    if (den > 0) points.push({ date: d, planned: null, realized: num / den, reprog: null });
+  });
+  return points;
+}
 function normalizeProgManual(list) {
   if (!Array.isArray(list)) return [];
   return list.map(function (x) {
@@ -1667,9 +1935,21 @@ function normalizeEntries(e) {
   base.dias = normalizeDias(e.dias);
   base.baselines = normalizeBaselines(e.baselines);
   base.baselineVigenteId = String(e.baselineVigenteId || '');
+  base.atividades = normalizeAtividades(e.atividades);
+  base.atividadesMeta = normalizeAtividadesMeta(e.atividadesMeta);
   Object.keys(base.weeks).forEach(function (k) {
     if (base.weeks[k] && base.weeks[k].clima) {
       base.weeks[k].clima = normalizeClimaMap(base.weeks[k].clima);
+    }
+    if (base.weeks[k] && base.weeks[k].avancos && typeof base.weeks[k].avancos === 'object') {
+      var normAv = {};
+      Object.keys(base.weeks[k].avancos).forEach(function (uid) {
+        var raw = base.weeks[k].avancos[uid];
+        if (raw === '' || raw === null || raw === undefined) return;
+        var n = parseFloat(raw);
+        if (!isNaN(n)) normAv[uid] = clamp(n, 0, 100);
+      });
+      base.weeks[k].avancos = normAv;
     }
   });
   return base;
@@ -3887,7 +4167,8 @@ function montarEstadoObra(dadosRemotos, cacheLocal) {
     if (!row || !row.dados) return;
     var dados = row.dados;
     ['projeto', 'okrs', 'meta', 'economico', 'rev', 'reprog', 'desvios', 'riscos',
-      'marcosTendencia', 'recursos', 'fotos', 'baselines', 'baselineVigenteId'].forEach(function (key) {
+      'marcosTendencia', 'recursos', 'fotos', 'baselines', 'baselineVigenteId',
+      'atividades', 'atividadesMeta'].forEach(function (key) {
       if (Object.prototype.hasOwnProperty.call(dados, key)) entries[key] = dados[key];
     });
   });
@@ -4488,7 +4769,9 @@ function initApp() {
         marcosTendencia: state.entries.marcosTendencia,
         recursos: state.entries.recursos, fotos: state.entries.fotos,
         baselines: state.entries.baselines,
-        baselineVigenteId: state.entries.baselineVigenteId
+        baselineVigenteId: state.entries.baselineVigenteId,
+        atividades: state.entries.atividades,
+        atividadesMeta: state.entries.atividadesMeta
       };
       agendarSyncRegistro('obra_registros', {
         obra_id: obraId, dados: dados,
@@ -5350,15 +5633,21 @@ function initApp() {
     reader.onload = function () {
       try {
         var text = decodeFileText(reader.result);
-        var model = parseScheduleFile(text, file.name);
-        state.model = model;
+        var parsedModel = parseScheduleFile(text, file.name);
         state.view = { search: '', statusFilter: 'todas', maxLevel: 0, collapsed: new Set(), qCollapsed: new Set() };
         state.detailUid = null;
         state.devFilter = 'atrasadas';
         // Lançamentos (localStorage, por projeto) — aba inicial: One Page
         var obraIdRemota = obterObraIdRemota();
-        if (!obraIdRemota) state.projectKey = projectKeyOf(model);
+        if (!obraIdRemota) state.projectKey = projectKeyOf(parsedModel);
         state.entries = loadEntries(state.projectKey);
+        // D5: importação grava atividades na lista única e sintetiza o modelo a partir dela
+        state.entries.atividades = atividadesFromModel(parsedModel);
+        state.entries.atividadesMeta = atividadesMetaFromModel(parsedModel);
+        var model = synthesizeModelFromAtividades(state.entries, {
+          statusDate: parsedModel.statusDate
+        }) || parsedModel;
+        state.model = model;
         ensureBaselines(state.entries, model);
         saveEntries(state.projectKey, state.entries);
         // Etapa 1 (Dados do projeto) prevalece sobre os dados do arquivo:
@@ -5569,6 +5858,15 @@ if (typeof module !== 'undefined' && module.exports) {
     ensureBaselines: ensureBaselines,
     createBaseline: createBaseline,
     applyCurrentBaseline: applyCurrentBaseline,
+    normalizeAtividadeObra: normalizeAtividadeObra,
+    normalizeAtividades: normalizeAtividades,
+    normalizeAtividadesMeta: normalizeAtividadesMeta,
+    atividadesFromModel: atividadesFromModel,
+    atividadesMetaFromModel: atividadesMetaFromModel,
+    synthesizeModelFromAtividades: synthesizeModelFromAtividades,
+    getAvancoAtividadeNaSemana: getAvancoAtividadeNaSemana,
+    setAvancoAtividadeNaSemana: setAvancoAtividadeNaSemana,
+    buildRealizedOnlyCurve: buildRealizedOnlyCurve,
     /* Etapa 1 — Dados do projeto */
     PROJETO_FIELDS: PROJETO_FIELDS,
     emptyProjeto: emptyProjeto,
