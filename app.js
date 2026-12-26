@@ -2381,7 +2381,7 @@ function fortnightWindow(statusDate) {
 }
 /* Período efetivo de uma atividade p/ exibição (resumo usa o roll-up). */
 function activitySpan(act, metrics) {
-  var info = (metrics && metrics.perActivity[act.uid]) || {};
+  var info = (metrics && metrics.perActivity && metrics.perActivity[act.uid]) || {};
   return {
     start: act.start || act._rollupStart || null,
     finish: act.finish || act._rollupFinish || null,
@@ -2483,6 +2483,9 @@ function renderGantt(metrics) {
     if (g.baselineFinish) finishes.push(g.baselineFinish);
   });
   if (metrics.entregaPrevista) finishes.push(metrics.entregaPrevista);
+  if (!starts.length || !finishes.length) {
+    return '<p class="muted">Informe início e término nas atividades para exibir o Gantt.</p>';
+  }
   var t0 = Math.min.apply(null, starts.map(function (d) { return toDay(d).getTime(); }));
   var t1 = Math.max.apply(null, finishes.map(function (d) { return toDay(d).getTime(); }));
   if (t1 <= t0) t1 = t0 + 30 * DAY_MS;
@@ -2530,6 +2533,14 @@ function renderGantt(metrics) {
 
 /* Painel da obra (cards) */
 function renderPanel(model, metrics) {
+  if (!model || !metrics) {
+    return '<div class="empty-state-panel" role="status">' +
+      '<h2>Painel</h2>' +
+      '<p>Nenhuma atividade cadastrada ou cronograma importado ainda.</p>' +
+      '<p class="muted">Cadastre as atividades da obra na aba <strong>Cronograma</strong> ' +
+      '(com datas e pesos para indicadores de prazo e aderência) ou importe um arquivo XML/XER.</p>' +
+      '</div>';
+  }
   var m = metrics;
   var seal = '';
   if (!m.hasBaseline && !m.partialBaseline) seal = '<span class="seal seal-warn">SEM LINHA DE BASE</span>';
@@ -2678,6 +2689,69 @@ function renderScheduleTable(model, metrics, view) {
     '</tr></thead><tbody>' + rows + '</tbody></table></div>';
 }
 
+function renderAtividadesEditor(entries, model, metrics, opts) {
+  opts = opts || {};
+  var e = entries || emptyEntries();
+  var list = Array.isArray(e.atividades) ? e.atividades : [];
+  var statusDate = opts.statusDate || (metrics && metrics.statusDate) || new Date();
+  var wk = weekKeyOf(statusDate);
+  var hasImported = list.some(function (a) { return a && a.origem === 'importada'; });
+  var isOpen = !hasImported;
+  var parentOptions = function (currentUid, selectedUid) {
+    var html = '<option value="">— (raiz)</option>';
+    list.forEach(function (item) {
+      if (!item || item.uid === currentUid) return;
+      var label = (item.codigo ? item.codigo + ' · ' : '') + (item.descricao || item.uid);
+      html += '<option value="' + esc(item.uid) + '"' +
+        (item.uid === selectedUid ? ' selected' : '') + '>' + esc(label) + '</option>';
+    });
+    return html;
+  };
+  var rows = list.map(function (a, i) {
+    var avSem = getAvancoAtividadeNaSemana(e, a.uid, statusDate);
+    var avVal = avSem !== null ? avSem : (a.percent !== undefined ? a.percent : '');
+    return '<tr>' +
+      '<td><input type="text" class="mini-input" data-atv-field="codigo" data-idx="' + i +
+        '" value="' + esc(a.codigo || '') + '" placeholder="Ex.: 1.1" aria-label="Código"></td>' +
+      '<td><input type="text" class="mini-input wide" data-atv-field="descricao" data-idx="' + i +
+        '" value="' + esc(a.descricao || '') + '" placeholder="Descrição da atividade" aria-label="Descrição"></td>' +
+      '<td><select class="mini-input" data-atv-field="paiUid" data-idx="' + i +
+        '" aria-label="Atividade-resumo (pai)">' + parentOptions(a.uid, a.paiUid || '') + '</select></td>' +
+      '<td><input type="text" class="mini-input atv-unid" data-atv-field="unidade" data-idx="' + i +
+        '" value="' + esc(a.unidade || '') + '" placeholder="m³, un..." aria-label="Unidade"></td>' +
+      '<td><input type="number" min="0" step="any" class="mini-input num" data-atv-field="quantidade" data-idx="' + i +
+        '" value="' + esc(a.quantidade || '') + '" placeholder="0" aria-label="Quantidade prevista"></td>' +
+      '<td><input type="date" class="mini-input" data-atv-field="inicio" data-idx="' + i +
+        '" value="' + esc(a.inicio || '') + '" aria-label="Início (opcional)"></td>' +
+      '<td><input type="date" class="mini-input" data-atv-field="termino" data-idx="' + i +
+        '" value="' + esc(a.termino || '') + '" aria-label="Término (opcional)"></td>' +
+      '<td><input type="number" min="0" step="any" class="mini-input num" data-atv-field="peso" data-idx="' + i +
+        '" value="' + esc(a.peso !== undefined && a.peso !== null ? a.peso : '') + '" placeholder="0" aria-label="Peso preponderado"></td>' +
+      '<td><input type="number" min="0" max="100" step="0.1" class="mini-input num" data-atv-avanco="' + esc(a.uid) +
+        '" value="' + esc(avVal) + '" placeholder="0" aria-label="% realizado na semana"></td>' +
+      '<td><button type="button" class="btn-mini" data-action="del-atividade" data-idx="' + i + '">excluir</button></td>' +
+      '</tr>';
+  }).join('');
+  var addBtnClass = hasImported ? 'btn-secondary' : 'btn-primary';
+  return '<details class="atividades-editor"' + (isOpen ? ' open' : '') + '>' +
+    '<summary>Atividades da obra (' + list.length + ')' +
+    (hasImported ? ' <span class="badge-manual">importada / editável</span>' : ' <span class="badge-manual">manual</span>') +
+    '</summary>' +
+    '<p class="muted">Fonte única de atividades (importadas XML/XER ou cadastradas por campos). ' +
+    'Início e término são opcionais; ao informá-los junto com o peso preponderado (horas na importação), ' +
+    'o Previsto × Realizado, a Curva S completa e a Programação Quinzenal passam a usar estes dados. ' +
+    'O campo "% Real (sem.)" grava o avanço na semana de ' + fmtDate(isoToDate(wk)) + '.</p>' +
+    '<div class="table-wrap"><table class="schedule atividades-table"><thead><tr>' +
+    '<th>Código</th><th>Descrição</th><th>Resumo (pai)</th><th>Unid.</th>' +
+    '<th class="num">Qtd. prev.</th><th>Início (opc.)</th><th>Término (opc.)</th>' +
+    '<th class="num">Peso</th><th class="num">% Real (sem.)</th><th></th>' +
+    '</tr></thead><tbody>' +
+    (rows || '<tr><td colspan="10" class="muted center">Nenhuma atividade cadastrada. Clique em "Adicionar atividade" abaixo ou importe um XML/XER.</td></tr>') +
+    '</tbody></table></div>' +
+    '<p><button type="button" class="' + addBtnClass + '" data-action="add-atividade">Adicionar atividade</button></p>' +
+    '</details>';
+}
+
 function renderBaselineManager(entries) {
   var activeId = entries.baselineVigenteId;
   var history = entries.baselines.map(function (baseline) {
@@ -2768,8 +2842,15 @@ function smoothPath(pts) {
  * reprogramado = sálvia tracejado, tendência = verde tracejado. */
 function renderCurveFull(model, metrics, reprog, opts) {
   opts = opts || {};
-  var data = buildCurveData(model, metrics, reprog);
-  if (!data.length) return '<p class="muted">Curva S indisponível para este arquivo.</p>';
+  var data = (model && metrics) ? buildCurveData(model, metrics, reprog) : [];
+  var realizedOnly = false;
+  if (!data.length && opts.entries) {
+    data = buildRealizedOnlyCurve(opts.entries);
+    if (data.length) realizedOnly = true;
+  }
+  if (!data.length) {
+    return '<p class="muted">Curva S indisponível: cadastre atividades datadas na aba Cronograma ou lance avanços semanais.</p>';
+  }
   var W = 880, H = opts.mini ? 240 : 360, padL = 46, padR = 16, padT = 18, padB = 38;
   var iw = W - padL - padR, ih = H - padT - padB;
   var t0 = data[0].date.getTime(), t1 = data[data.length - 1].date.getTime();
@@ -2821,31 +2902,37 @@ function renderCurveFull(model, metrics, reprog, opts) {
   data.forEach(function (p) {
     if (p.planned !== null && p.planned !== undefined) {
       s += '<circle cx="' + X(p.date).toFixed(1) + '" cy="' + Y(p.planned).toFixed(1) + '" r="3.2" class="dot-planned"/>';
+    } else if (realizedOnly && p.realized !== null && p.realized !== undefined) {
+      s += '<circle cx="' + X(p.date).toFixed(1) + '" cy="' + Y(p.realized).toFixed(1) + '" r="3.5" class="dot-realized"/>';
     }
   });
-  if (metrics.tendenciaDate && metrics.realPct !== null) {
+  var statusDate = (metrics && metrics.statusDate) || null;
+  if (metrics && metrics.tendenciaDate && metrics.realPct !== null) {
     s += '<line x1="' + X(metrics.statusDate) + '" y1="' + Y(metrics.realPct) + '" x2="' +
       X(metrics.tendenciaDate) + '" y2="' + Y(100) + '" class="line-trend"/>';
   }
-  var sdX = X(metrics.statusDate);
-  if (sdX >= padL && sdX <= W - padR) {
-    s += '<line x1="' + sdX + '" y1="' + padT + '" x2="' + sdX + '" y2="' + (padT + ih) + '" class="line-status"/>';
-    s += '<text x="' + sdX + '" y="' + (padT - 5) + '" class="axis" text-anchor="middle">status ' +
-      fmtDate(metrics.statusDate) + '</text>';
-    if (metrics.realPct !== null) {
-      s += '<circle cx="' + sdX + '" cy="' + Y(metrics.realPct) + '" r="4" class="dot-realized"/>';
+  if (statusDate) {
+    var sdX = X(statusDate);
+    if (sdX >= padL && sdX <= W - padR) {
+      s += '<line x1="' + sdX + '" y1="' + padT + '" x2="' + sdX + '" y2="' + (padT + ih) + '" class="line-status"/>';
+      s += '<text x="' + sdX + '" y="' + (padT - 5) + '" class="axis" text-anchor="middle">status ' +
+        fmtDate(statusDate) + '</text>';
+      if (metrics && metrics.realPct !== null && metrics.realPct !== undefined) {
+        s += '<circle cx="' + sdX + '" cy="' + Y(metrics.realPct) + '" r="4" class="dot-realized"/>';
+      }
     }
   }
   s += '</svg>';
+  var hasPlannedLegend = !realizedOnly && metrics && (metrics.hasBaseline || metrics.partialBaseline);
   s += '<div class="legend">' +
-    ((metrics.hasBaseline || metrics.partialBaseline)
+    (hasPlannedLegend
       ? '<span><i class="sw planned"></i>' +
         (opts.baselineId ? 'Previsto (' + esc(opts.baselineId) + ')' : 'Previsto acumulado (baseline)') +
         '</span>' : '') +
-    '<span><i class="sw reprog"></i>Reprogramado acumulado</span>' +
+    (!realizedOnly ? '<span><i class="sw reprog"></i>Reprogramado acumulado</span>' : '') +
     '<span><i class="sw realized"></i>Realizado acumulado</span>' +
-    (metrics.tendenciaDate ? '<span><i class="sw trend"></i>Tendência</span>' : '') +
-    '<span><i class="sw bar-period-planned"></i>Previsto no período</span>' +
+    (metrics && metrics.tendenciaDate ? '<span><i class="sw trend"></i>Tendência</span>' : '') +
+    (!realizedOnly ? '<span><i class="sw bar-period-planned"></i>Previsto no período</span>' : '') +
     '<span><i class="sw bar-period-realized"></i>Realizado no período</span></div>';
   return s;
 }
@@ -2886,6 +2973,15 @@ function renderBarChartSVG(pairs) {
 
 /* ==================== Aba One Page (principal) ==================== */
 function renderOnePage(model, metrics, entries) {
+  if (!model || !metrics) {
+    return '<div class="remote-empty-panel" role="status">' +
+      '<h2>One Page</h2>' +
+      '<p>Este projeto ainda não possui cronograma carregado nesta sessão.</p>' +
+      '<p class="muted">Curva S e previsto × realizado ficam indisponíveis até a importação ou o cadastro de atividades datadas.</p>' +
+      '<button type="button" class="btn-primary" data-action="remote-import-empty">Importar cronograma</button>' +
+      '<p class="muted">Você já pode usar Diário, Pendências, Histogramas, Programação Quinzenal e cadastrar atividades da obra na aba Cronograma.</p>' +
+      '</div>';
+  }
   var m = metrics, e = entries;
   var evm = computeEvmMetrics(m);
   var wk = weekKeyOf(m.statusDate);
@@ -2986,7 +3082,7 @@ function renderOnePage(model, metrics, entries) {
   h += '</section>';
 
   // Bloco 4 — Curva S mini
-  h += '<h3>Curva S</h3>' + renderCurveFull(model, m, e.reprog, { mini: true });
+  h += '<h3>Curva S</h3>' + renderCurveFull(model, m, e.reprog, { mini: true, entries: e });
 
   // Bloco 7 — Principais marcos
   var mileRows = m.milestones.map(function (a) {
@@ -3298,9 +3394,36 @@ function renderOnePage(model, metrics, entries) {
 
 /* ==================== Aba Curva S ==================== */
 function renderCurveTab(model, metrics, entries) {
-  var m = metrics, e = entries;
+  var m = metrics, e = entries || emptyEntries();
   var baselineId = e.baselineVigenteId || '';
-  var data = buildCurveData(model, m, e.reprog);
+  var data = (model && m) ? buildCurveData(model, m, e.reprog) : [];
+  if (!data.length) {
+    var realizedPts = buildRealizedOnlyCurve(e);
+    if (realizedPts.length) {
+      var rRows = realizedPts.map(function (p, i) {
+        var pr = (i > 0 && p.realized !== null && realizedPts[i - 1].realized !== null)
+          ? p.realized - realizedPts[i - 1].realized : null;
+        return '<tr><td>' + fmtDate(p.date) + '</td><td class="num">—</td>' +
+          '<td class="num">—</td><td class="num">' + fmtPct(p.realized) + '</td>' +
+          '<td class="num">—</td><td class="num">' + fmtPct(pr) + '</td></tr>';
+      }).join('');
+      return '<h2>Curva S — somente realizado</h2>' +
+        '<p class="curve-partial-note" role="status"><strong>Previsto indisponível:</strong> nenhuma atividade datada foi encontrada. ' +
+        'Exibindo o realizado acumulado a partir dos lançamentos semanais. ' +
+        'Informe início e término nas atividades da obra (aba <strong>Cronograma</strong>) para habilitar o previsto e a curva completa.</p>' +
+        renderCurveFull(null, null, e.reprog, { entries: e }) +
+        '<h3>Dados da curva (acumulado)</h3><div class="table-wrap"><table class="schedule">' +
+        '<thead><tr><th>Data</th><th class="num">Previsto acum.</th><th class="num">Reprogramado acum.</th>' +
+        '<th class="num">Realizado acum.</th><th class="num">Previsto período</th>' +
+        '<th class="num">Realizado período</th></tr></thead><tbody>' + rRows + '</tbody></table></div>';
+    }
+    return '<div class="empty-state-panel" role="status">' +
+      '<h2>Curva S</h2>' +
+      '<p>Sem atividades datadas nem lançamentos de avanço ainda.</p>' +
+      '<p class="muted">Cadastre atividades na aba <strong>Cronograma</strong> (informando início e término para habilitar a curva prevista) ' +
+      'ou lance percentuais semanais de realizado.</p>' +
+      '</div>';
+  }
   var disc = disciplineRows(model, m, e.reprog);
   var desvioReprog = (disc.reprogStatus !== null && m.realPct !== null)
     ? m.realPct - disc.reprogStatus : null;
@@ -3309,7 +3432,7 @@ function renderCurveTab(model, metrics, entries) {
     '<p class="muted">Desvio contra a baseline (P0): <strong>' + fmtPP(m.deviationPP) + '</strong>' +
     ' · Desvio contra o reprogramado: <strong>' + fmtPP(desvioReprog) + '</strong>' +
     ' · Aderência: <strong>' + fmtPct(m.adherence) + '</strong></p>' +
-    renderCurveFull(model, m, e.reprog, { baselineId: baselineId });
+    renderCurveFull(model, m, e.reprog, { baselineId: baselineId, entries: e });
   // Tabela DADOS (acumulados lançados → períodos calculados)
   var rows = data.map(function (p, i) {
     var pp = (i > 0 && p.planned !== null && data[i - 1].planned !== null)
@@ -3350,6 +3473,14 @@ function renderCurveTab(model, metrics, entries) {
 
 /* ==================== Aba Previsto × Realizado e Desvio ==================== */
 function renderDeviationTab(model, metrics, entries, devFilter) {
+  if (!model || !metrics || !metrics.leaves.length) {
+    return '<div class="empty-state-panel" role="status">' +
+      '<h2>Previsto × Realizado e Desvio</h2>' +
+      '<p>Nenhuma atividade cadastrada para comparação de previsto × realizado.</p>' +
+      '<p class="muted">Cadastre atividades da obra na aba <strong>Cronograma</strong> (com início, término e peso preponderado) ' +
+      'ou importe um XML/XER. O realizado é alimentado pelos lançamentos semanais de % por atividade.</p>' +
+      '</div>';
+  }
   var m = metrics, e = entries;
   var disc = disciplineRows(model, m, e.reprog);
   var h = '<h2>Previsto × Realizado e Desvio</h2>' +
@@ -3415,7 +3546,7 @@ function renderDeviationTab(model, metrics, entries, devFilter) {
 /* ==================== Aba Pendências (restrições + plano de ação) ==================== */
 function renderPendenciasTab(model, metrics, entries) {
   var e = entries;
-  var disc = disciplineRows(model, metrics, e.reprog);
+  var disc = (model && metrics) ? disciplineRows(model, metrics, e.reprog) : { rows: [], reprogStatus: null };
   var needDisc = disc.rows.filter(function (r) { return r.needsPlan; });
   var h = '<h2>Pendências e Plano de Ação</h2>';
   if (needDisc.length) {
@@ -3491,11 +3622,21 @@ function renderPendenciasTab(model, metrics, entries) {
 
 /* ==================== Aba Histogramas ==================== */
 function renderHistogramaTab(model, metrics, entries) {
-  var e = entries, m = metrics;
-  var wk = weekKeyOf(m.statusDate);
+  var e = entries;
+  var statusDate = (metrics && metrics.statusDate) || new Date();
+  var wk = weekKeyOf(statusDate);
   var week = getWeek(e, wk);
   var weekKeys = Object.keys(e.weeks).sort();
+  var hasAnyHistData = weekKeys.some(function (k) {
+    return HIST_CATS.some(function (cat) {
+      var t = efetivoTotalsSemana(e, k, cat.key);
+      return t.prev > 0 || t.real > 0;
+    });
+  });
   var h = '<h2>Histogramas — efetivo por semana</h2>' +
+    (!hasAnyHistData
+      ? '<p class="empty-state-inline muted">Sem efetivo lançado ainda. Preencha as quantidades abaixo para gerar os gráficos por semana.</p>'
+      : '') +
     '<p class="muted">Classificação (estudo dos modelos): efetivo de outra empresa é ' +
     '<strong>Terceirizada</strong> e fica fora dos histogramas; no efetivo próprio, quem ' +
     '<strong>executa</strong> o serviço é MOD e quem <strong>apoia/supervisiona</strong> é MOI. ' +
@@ -3522,7 +3663,7 @@ function renderHistogramaTab(model, metrics, entries) {
         '<td><button type="button" class="btn-mini" data-action="del-func" data-cat="' + cat.key +
         '" data-idx="' + i + '">excluir</button></td></tr>';
     }).join('');
-    h += '<p class="muted">Lançamento da semana de ' + fmtDate(m.statusDate) + ' — total: ' +
+    h += '<p class="muted">Lançamento da semana de ' + fmtDate(statusDate) + ' — total: ' +
       tot.prev + ' prev. × ' + tot.real + ' real' +
       (tot.fromDiario
         ? ' · <strong>realizado calculado do Diário</strong> (soma dos dias lançados — ' +
@@ -3574,16 +3715,17 @@ function diaOpts(list, selected, emptyLabel) {
   return out;
 }
 function renderDiarioTab(model, metrics, entries, diaISO) {
-  var e = entries, m = metrics;
-  var wk = weekKeyOf(m.statusDate);
+  var e = entries;
+  var refDate = (metrics && metrics.statusDate) || (diaISO && isoToDate(diaISO)) || new Date();
+  var wk = weekKeyOf(refDate);
   var week = getWeek(e, wk);
-  var start = weekStartMonday(m.statusDate);
-  var sel = (diaISO && isoToDate(diaISO)) ? diaISO : dateToISO(m.statusDate);
+  var start = weekStartMonday(refDate);
+  var sel = (diaISO && isoToDate(diaISO)) ? diaISO : dateToISO(refDate);
   var selDate = isoToDate(sel);
-  if (selDate < start || selDate > addDays(start, 6)) sel = dateToISO(m.statusDate);
+  if (selDate < start || selDate > addDays(start, 6)) sel = dateToISO(refDate);
   var dia = getDia(e, sel);
   var cd = climaDia(week, sel);
-  var comp = diarioCompletude(e, m.statusDate);
+  var comp = diarioCompletude(e, refDate);
   var fechado = !!dia.fechado;
   var dis = fechado ? ' disabled' : '';
   var dayNames = ['segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira',
@@ -3779,7 +3921,7 @@ function renderDiarioTab(model, metrics, entries, diaISO) {
   var rdoEq = rdoLinhas('EQUIP');
   h += '<section class="rdo-print">' +
     '<h2>Diário de Obra (RDO)</h2>' +
-    '<p><strong>' + esc(pj.projeto || model.name) + '</strong>' +
+    '<p><strong>' + esc(pj.projeto || pj.obra || 'Obra') + '</strong>' +
     (pj.contratoNumero ? ' · Contrato ' + esc(pj.contratoNumero) : '') +
     (pj.obra ? ' · Obra: ' + esc(pj.obra) : '') + '</p>' +
     '<p>Data: <strong>' + fmtDate(selDate) + '</strong> (' + dayNames[(selDate.getDay() + 6) % 7] + ')' +
@@ -3841,14 +3983,16 @@ function renderDiarioTab(model, metrics, entries, diaISO) {
 
 /* ==================== Aba Programação Quinzenal ==================== */
 function renderQuinzenalTab(model, metrics, entries, view) {
-  var m = metrics, e = entries;
-  var win = fortnightWindow(m.statusDate);
+  var e = entries || emptyEntries();
+  var statusDate = (metrics && metrics.statusDate) || new Date();
+  var win = fortnightWindow(statusDate);
+  var acts = (model && Array.isArray(model.activities)) ? model.activities : [];
   var byUid = {};
-  model.activities.forEach(function (a) { byUid[a.uid] = a; });
+  acts.forEach(function (a) { byUid[a.uid] = a; });
   var inWin = {};
-  model.activities.forEach(function (a) { if (overlapsWindow(a, m, win)) inWin[a.uid] = true; });
+  acts.forEach(function (a) { if (overlapsWindow(a, metrics, win)) inWin[a.uid] = true; });
   var visible = {};
-  model.activities.forEach(function (a) {
+  acts.forEach(function (a) {
     if (!inWin[a.uid]) return;
     visible[a.uid] = true;
     var p = a.parentUid;
@@ -3858,7 +4002,7 @@ function renderQuinzenalTab(model, metrics, entries, view) {
   function isHidden(a) {
     var anc = a.parentUid;
     while (anc) {
-      if (view.qCollapsed.has(anc)) return true;
+      if (view && view.qCollapsed && view.qCollapsed.has(anc)) return true;
       anc = byUid[anc] ? byUid[anc].parentUid : null;
     }
     return false;
@@ -3871,13 +4015,13 @@ function renderQuinzenalTab(model, metrics, entries, view) {
     dayHead += '<span class="q-day" style="left:' + (di / 15 * 100) + '%">' +
       ['s', 't', 'q', 'q', 's', 's', 'd'][di % 7] + ' ' + dd.getUTCDate() + '</span>';
   }
-  var statusPct = pctOf(m.statusDate);
-  var rows = model.activities.filter(function (a) { return visible[a.uid] && !isHidden(a); })
+  var statusPct = pctOf(statusDate);
+  var rows = acts.filter(function (a) { return visible[a.uid] && !isHidden(a); })
     .map(function (a) {
-      var span = activitySpan(a, m);
+      var span = activitySpan(a, metrics);
       var toggle = a.isSummary
         ? '<button type="button" class="toggle" data-qtoggle="' + esc(a.uid) + '">' +
-          (view.qCollapsed.has(a.uid) ? '▸' : '▾') + '</button>'
+          (view && view.qCollapsed && view.qCollapsed.has(a.uid) ? '▸' : '▾') + '</button>'
         : '<span class="toggle-spacer"></span>';
       var indent = (a.level - 1) * 18;
       var bars = '';
@@ -3899,8 +4043,8 @@ function renderQuinzenalTab(model, metrics, entries, view) {
       }
       var res = (a.resources && a.resources.length)
         ? esc(a.resources.join('; '))
-        : '<input type="text" class="mini-input wide" data-recurso="' + esc(a.uid) +
-          '" value="' + esc(e.recursos[a.uid] || '') + '" placeholder="lançar recurso">';
+        : '<input type="text" class="mini-input wide" data-recurso="' + esc(a.uid) + '" value="' +
+          esc(e.recursos[a.uid] || '') + '" placeholder="lançar recurso">';
       return '<tr data-uid="' + esc(a.uid) + '" class="' + (a.isSummary ? 'row-summary' : '') + '">' +
         '<td class="col-eap">' + esc(a.code) + '</td>' +
         '<td class="col-name" style="padding-left:' + (8 + indent) + 'px">' + toggle +
@@ -3948,7 +4092,7 @@ function renderQuinzenalTab(model, metrics, entries, view) {
     '<th>Recursos</th><th class="q-track-cell"><div class="q-track q-head">' + dayHead +
     '<div class="q-status" style="left:' + statusPct.toFixed(2) + '%"></div></div></th></tr></thead>' +
     '<tbody>' + ((rows + manualRows) ||
-      '<tr><td colspan="4" class="muted center">Nenhuma tarefa no horizonte de 15 dias.</td></tr>') +
+      '<tr><td colspan="4" class="muted center">Nenhuma atividade datada nem item manual no horizonte de 15 dias.</td></tr>') +
     '</tbody></table></div>' +
     '<div class="legend"><span><i class="sw prog"></i>Programado (baseline)</span>' +
     '<span><i class="sw realized"></i>Período atual / % real</span>' +
@@ -4791,8 +4935,9 @@ function initApp() {
         '<div class="remote-empty-panel" role="status">' +
         '<h2>One Page</h2>' +
         '<p>Este projeto ainda não possui cronograma carregado nesta sessão.</p>' +
-        '<p class="muted">Curva S e previsto × realizado ficam indisponíveis até a importação.</p>' +
+        '<p class="muted">Curva S e previsto × realizado ficam indisponíveis até a importação ou o cadastro de atividades datadas.</p>' +
         '<button type="button" class="btn-primary" data-action="remote-import-empty">Importar cronograma</button>' +
+        '<p class="muted">Você já pode usar Diário, Pendências, Histogramas, Programação Quinzenal e cadastrar atividades da obra na aba Cronograma.</p>' +
         '</div>';
     }
   }
@@ -4853,12 +4998,18 @@ function initApp() {
     importScreen.hidden = true;
     appScreen.hidden = false;
     state.tab = 'onepage';
+    state.statusDate = (projeto.dataRelatorio && isoToDate(projeto.dataRelatorio)) || toDay(new Date());
+    state.contractualDate = (projeto.terminoObra && isoToDate(projeto.terminoObra)) || null;
+    state.diarioDia = dateToISO(state.statusDate);
+    if (el('status-date')) el('status-date').value = toInputDate(state.statusDate);
+    if (el('contractual-date')) el('contractual-date').value = toInputDate(state.contractualDate);
     var remoteBack = el('remote-back-row');
     var remoteBackApp = el('remote-project-toolbar-context');
     if (remoteBack) remoteBack.hidden = true;
     if (remoteBackApp) remoteBackApp.hidden = false;
     renderRemoteProjectData();
-    renderNoSchedulePanel();
+    syncFromAtividades();
+    render();
     syncUi.mode = 'syncing';
     syncUi.error = '';
     renderSyncStatus();
@@ -4869,6 +5020,8 @@ function initApp() {
         state.entries = syncEstadoObra(obraId, remote);
         state.entries.projeto = normalizeProjeto(projeto);
         saveEntries(state.projectKey, state.entries);
+        syncFromAtividades();
+        render();
         syncUi.mode = 'synced';
         syncUi.syncedAt = new Date();
         renderSyncStatus();
@@ -5082,8 +5235,30 @@ function initApp() {
     }
     render();
   }
+  function ensureStatusDate() {
+    if (!state.statusDate) {
+      state.statusDate = toDay(new Date());
+      if (el('status-date')) el('status-date').value = toInputDate(state.statusDate);
+    }
+    if (!state.diarioDia) state.diarioDia = dateToISO(state.statusDate);
+    return state.statusDate;
+  }
+  function syncFromAtividades() {
+    ensureStatusDate();
+    if (!state.entries) { state.model = null; state.metrics = null; return; }
+    state.model = synthesizeModelFromAtividades(state.entries, {
+      statusDate: state.statusDate
+    });
+    if (state.model && state.entries.baselines && state.entries.baselines.length) {
+      applyCurrentBaseline(state.entries, state.model);
+    }
+    state.metrics = state.model ? computeMetrics(state.model, {
+      statusDate: state.statusDate,
+      contractualDate: state.contractualDate
+    }) : null;
+  }
   function currentWeek() {
-    return getWeek(state.entries, weekKeyOf(state.statusDate));
+    return getWeek(state.entries, weekKeyOf(ensureStatusDate()));
   }
 
   /* -------- Etapa 1 (Dados do projeto) × Etapa 2 (importação) -------- */
@@ -5107,7 +5282,7 @@ function initApp() {
   }
   function onContinue() {
     state.projetoForm = readForm();
-    if (state.editingProjeto && state.model && state.entries) {
+    if (state.editingProjeto && state.entries) {
       // Edição posterior (botão "Dados do projeto"): salva nos lançamentos
       // e reaplica a precedência das datas sobre a barra superior.
       state.entries.projeto = normalizeProjeto(state.projetoForm);
@@ -5120,18 +5295,19 @@ function initApp() {
       var pj = state.entries.projeto;
       if (pj.terminoObra && isoToDate(pj.terminoObra)) {
         state.contractualDate = isoToDate(pj.terminoObra);
-        el('contractual-date').value = pj.terminoObra;
+        if (el('contractual-date')) el('contractual-date').value = pj.terminoObra;
       }
       if (pj.dataRelatorio && isoToDate(pj.dataRelatorio)) {
         state.statusDate = isoToDate(pj.dataRelatorio);
-        el('status-date').value = pj.dataRelatorio;
+        if (el('status-date')) el('status-date').value = pj.dataRelatorio;
         state.diarioDia = dateToISO(state.statusDate);
       }
       saveEntries(state.projectKey, state.entries);
       state.editingProjeto = false;
       importScreen.hidden = true;
       appScreen.hidden = false;
-      recompute();
+      syncFromAtividades();
+      render();
       return;
     }
     saveProjetoDraft(state.projetoForm);
@@ -5144,6 +5320,12 @@ function initApp() {
   });
 
   function recompute() {
+    ensureStatusDate();
+    if (!state.model) {
+      state.metrics = null;
+      render();
+      return;
+    }
     state.metrics = computeMetrics(state.model, {
       statusDate: state.statusDate,
       contractualDate: state.contractualDate
@@ -5151,27 +5333,35 @@ function initApp() {
     render();
   }
   function render() {
-    if (!state.model) return;
+    if (!state.entries && !state.model) return;
+    ensureStatusDate();
     var vop = el('view-onepage');
     var ed = (vop && typeof vop.querySelector === 'function')
       ? vop.querySelector('.op-editor') : null;
     if (ed) state.editorOpen = ed.open;
     TABS.forEach(function (t) {
-      el('tab-' + t).classList.toggle('active', state.tab === t);
-      el('view-' + t).hidden = state.tab !== t;
+      var tabEl = el('tab-' + t);
+      var viewEl = el('view-' + t);
+      if (tabEl) tabEl.classList.toggle('active', state.tab === t);
+      if (viewEl) viewEl.hidden = state.tab !== t;
     });
     var m = state.model, mt = state.metrics, e = state.entries;
+    var mtSafe = mt || { statusDate: state.statusDate };
     if (e && !checkEntriesSizeWarning(e).warn) {
       var wbAuto = el('foto-size-warning');
       if (wbAuto) wbAuto.hidden = true;
     }
     if (state.tab === 'onepage') {
-      el('view-onepage').innerHTML = renderOnePage(m, mt, e);
-      var ed2 = (vop && typeof vop.querySelector === 'function')
-        ? vop.querySelector('.op-editor') : null;
-      if (ed2 && state.editorOpen) ed2.open = true;
+      if (!m || !mt) {
+        renderNoSchedulePanel();
+      } else {
+        el('view-onepage').innerHTML = renderOnePage(m, mt, e);
+        var ed2 = (vop && typeof vop.querySelector === 'function')
+          ? vop.querySelector('.op-editor') : null;
+        if (ed2 && state.editorOpen) ed2.open = true;
+      }
     } else if (state.tab === 'diario') {
-      el('view-diario').innerHTML = renderDiarioTab(m, mt, e, state.diarioDia);
+      el('view-diario').innerHTML = renderDiarioTab(null, mtSafe, e, state.diarioDia);
     } else if (state.tab === 'painel') {
       el('view-painel').innerHTML = renderPanel(m, mt);
       Array.prototype.forEach.call(
@@ -5195,9 +5385,9 @@ function initApp() {
     } else if (state.tab === 'pendencias') {
       el('view-pendencias').innerHTML = renderPendenciasTab(m, mt, e);
     } else if (state.tab === 'histogramas') {
-      el('view-histogramas').innerHTML = renderHistogramaTab(m, mt, e);
+      el('view-histogramas').innerHTML = renderHistogramaTab(m, mtSafe, e);
     } else if (state.tab === 'quinzenal') {
-      el('view-quinzenal').innerHTML = renderQuinzenalTab(m, mt, e, state.view);
+      el('view-quinzenal').innerHTML = renderQuinzenalTab(m, mtSafe, e, state.view);
       Array.prototype.forEach.call(
         el('view-quinzenal').querySelectorAll('[data-qtoggle]'),
         function (btn) {
@@ -5209,12 +5399,19 @@ function initApp() {
           });
         });
     } else {
-      el('schedule-table').innerHTML = renderBaselineManager(e) +
-        renderScheduleTable(m, mt, state.view);
-      el('activity-detail').innerHTML = state.detailUid
+      var hasSchedule = !!(m && mt && m.activities && m.activities.length);
+      var tbl = el('schedule-table');
+      tbl.innerHTML =
+        renderAtividadesEditor(e, m, mt, { statusDate: state.statusDate }) +
+        (hasSchedule
+          ? (e.baselines && e.baselines.length ? renderBaselineManager(e) : '') +
+            renderScheduleTable(m, mt, state.view)
+          : '<div class="empty-state-panel" role="status"><p>Nenhuma atividade exibida na EAP ainda. ' +
+            'Adicione atividades acima ou importe um arquivo XML/XER.</p></div>');
+      el('activity-detail').innerHTML = (hasSchedule && state.detailUid)
         ? renderActivityDetail(m, mt, state.detailUid) : '';
       Array.prototype.forEach.call(
-        el('schedule-table').querySelectorAll('[data-toggle]'),
+        tbl.querySelectorAll('[data-toggle]'),
         function (btn) {
           btn.addEventListener('click', function (ev) {
             ev.stopPropagation();
@@ -5225,7 +5422,7 @@ function initApp() {
           });
         });
       Array.prototype.forEach.call(
-        el('schedule-table').querySelectorAll('tbody tr[data-uid]'),
+        tbl.querySelectorAll('tbody tr[data-uid]'),
         function (row) {
           row.addEventListener('click', function () {
             state.detailUid = row.getAttribute('data-uid');
@@ -5342,6 +5539,28 @@ function initApp() {
     if (risco) { state.entries.riscos[risco] = t.value; return saveAndRender(); }
     var mt2 = t.getAttribute('data-marco-tend');
     if (mt2) { state.entries.marcosTendencia[mt2] = t.value; return saveAndRender(); }
+    var atvField = t.getAttribute('data-atv-field');
+    if (atvField) {
+      var atv = state.entries.atividades[+t.getAttribute('data-idx')];
+      if (atv) {
+        if (atvField === 'peso') {
+          var pn = parseFloat(t.value);
+          atv.peso = (!isNaN(pn) && pn >= 0) ? pn : 0;
+        } else if (atvField === 'paiUid') {
+          atv.paiUid = (t.value && t.value !== atv.uid) ? t.value : '';
+        } else {
+          atv[atvField] = t.value;
+        }
+        syncFromAtividades();
+      }
+      return saveAndRender('obra_registros');
+    }
+    var atvAvanco = t.getAttribute('data-atv-avanco');
+    if (atvAvanco) {
+      setAvancoAtividadeNaSemana(state.entries, weekKeyOf(ensureStatusDate()), atvAvanco, t.value);
+      syncFromAtividades();
+      return saveAndRender('semana', weekKeyOf(ensureStatusDate()));
+    }
     var rec = t.getAttribute('data-recurso');
     if (rec) { state.entries.recursos[rec] = t.value; return saveAndRender(); }
   });
@@ -5419,6 +5638,12 @@ function initApp() {
     } else if (action === 'complete-live-acao') {
       completeWeeklyAction(state.entries.acoes[idx], dateToISO(state.statusDate));
     } else if (action === 'new-baseline') {
+      if (!state.model) {
+        if (typeof window !== 'undefined' && window.alert) {
+          window.alert('Cadastre atividades ou importe um cronograma antes de criar uma baseline.');
+        }
+        return;
+      }
       var motivo = window.prompt('Motivo da nova baseline:');
       if (motivo === null) return;
       var aprovadaPor = window.prompt('Aprovada por:');
@@ -5450,6 +5675,24 @@ function initApp() {
       wk.efetivo[t.getAttribute('data-cat')].funcoes.push({ nome: '', prev: '', real: '' });
     } else if (action === 'del-func') {
       wk.efetivo[t.getAttribute('data-cat')].funcoes.splice(idx, 1);
+    } else if (action === 'add-atividade') {
+      if (!Array.isArray(state.entries.atividades)) state.entries.atividades = [];
+      var newUid = 'atv-' + Date.now().toString(36) + '-' +
+        Math.random().toString(36).slice(2, 6);
+      state.entries.atividades.push(normalizeAtividadeObra({ uid: newUid, origem: 'manual' }));
+      syncFromAtividades();
+      saveAndRender('obra_registros');
+      return;
+    } else if (action === 'del-atividade') {
+      var removed = state.entries.atividades.splice(idx, 1)[0];
+      if (removed && removed.uid) {
+        state.entries.atividades.forEach(function (item) {
+          if (item.paiUid === removed.uid) item.paiUid = '';
+        });
+      }
+      syncFromAtividades();
+      saveAndRender('obra_registros');
+      return;
     } else if (action === 'add-manual') {
       var iniM = weekStartMonday(state.statusDate);
       state.entries.progManual.push({
@@ -5470,7 +5713,7 @@ function initApp() {
       });
       state.tab = 'pendencias';
     } else if (action === 'gen-reprog') {
-      if (state.metrics.tendenciaDate) {
+      if (state.metrics && state.metrics.tendenciaDate) {
         state.entries.reprog.finishDate = toInputDate(state.metrics.tendenciaDate);
       }
     } else if (action === 'clear-reprog') {
@@ -5605,18 +5848,21 @@ function initApp() {
   jsonInput.addEventListener('change', function () {
     var file = jsonInput.files[0];
     jsonInput.value = '';
-    if (!file || !state.model) return;
+    if (!file) return;
     var reader = new FileReader();
     reader.onload = function () {
       try {
         var data = JSON.parse(String(reader.result));
         var raw = data && data.entries ? data.entries : data;
         state.entries = normalizeEntries(raw);
-        ensureBaselines(state.entries, state.model);
-        state.metrics = computeMetrics(state.model, {
-          statusDate: state.statusDate, contractualDate: state.contractualDate
-        });
-        saveAndRender();
+        syncFromAtividades();
+        if (state.model && state.entries.baselines && state.entries.baselines.length) {
+          ensureBaselines(state.entries, state.model);
+          state.metrics = computeMetrics(state.model, {
+            statusDate: state.statusDate, contractualDate: state.contractualDate
+          });
+        }
+        saveAndRender('obra_registros');
       } catch (err) {
         alert('Arquivo de lançamentos inválido: ' + err.message);
       }
@@ -5761,10 +6007,38 @@ function initApp() {
     importScreen.hidden = false;
     showStep(1);
   });
+  var skipImportBtn = el('btn-skip-import');
+  if (skipImportBtn) {
+    skipImportBtn.addEventListener('click', function () {
+      var pj = normalizeProjeto(state.projetoForm);
+      var keyBase = (pj.projeto || pj.obra || 'sem-cronograma').trim();
+      state.projectKey = obterObraIdRemota()
+        ? ('remoto:' + obterObraIdRemota())
+        : (keyBase + '|manual');
+      state.entries = loadEntries(state.projectKey);
+      if (projetoHasValues(pj)) {
+        state.entries.projeto = pj;
+        saveEntries(state.projectKey, state.entries);
+      }
+      var pjNow = state.entries.projeto;
+      state.statusDate = (pjNow.dataRelatorio && isoToDate(pjNow.dataRelatorio)) || toDay(new Date());
+      state.contractualDate = (pjNow.terminoObra && isoToDate(pjNow.terminoObra)) || null;
+      state.diarioDia = dateToISO(state.statusDate);
+      state.editingProjeto = false;
+      state.tab = 'onepage';
+      if (el('status-date')) el('status-date').value = toInputDate(state.statusDate);
+      if (el('contractual-date')) el('contractual-date').value = toInputDate(state.contractualDate);
+      importScreen.hidden = true;
+      appScreen.hidden = false;
+      syncFromAtividades();
+      render();
+    });
+  }
   el('status-date').addEventListener('change', function (e) {
     state.statusDate = fromInputDate(e.target.value) || state.statusDate;
     state.diarioDia = dateToISO(state.statusDate);
-    recompute();
+    syncFromAtividades();
+    render();
   });
   el('contractual-date').addEventListener('change', function (e) {
     state.contractualDate = fromInputDate(e.target.value);
@@ -5786,6 +6060,7 @@ function initApp() {
     state.view.collapsed.clear(); render();
   });
   el('btn-collapse').addEventListener('click', function () {
+    if (!state.model) return;
     state.model.activities.forEach(function (a) {
       if (a.isSummary) state.view.collapsed.add(a.uid);
     });
@@ -5898,6 +6173,7 @@ if (typeof module !== 'undefined' && module.exports) {
     renderOnePage: renderOnePage,
     renderCurveFull: renderCurveFull,
     renderCurveTab: renderCurveTab,
+    renderAtividadesEditor: renderAtividadesEditor,
     renderBaselineManager: renderBaselineManager,
     renderDeviationTab: renderDeviationTab,
     renderPendenciasTab: renderPendenciasTab,
