@@ -30,3 +30,5 @@ jobs:
         run: node test/test-auth.js
       - name: Rodar suíte Tela 02 — Projetos
         run: node test/test-projetos.js
+      - name: Rodar suíte Operar sem cronograma (issue #42)
+        run: node test/test-sem-cronograma.js
