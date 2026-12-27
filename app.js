@@ -4363,7 +4363,13 @@ function initAuthUi() {
     email.focus();
   }
 
-  function enterApp(profile) {
+  function clearRemoteContext() {
+    if (typeof sessionStorage !== 'undefined') {
+      try { sessionStorage.removeItem('czz-gestao:obra-remota-contexto'); } catch (err) {}
+    }
+  }
+
+  function enterApp(profile, opts) {
     USUARIO_ATUAL = profile;
     window.USUARIO_ATUAL = profile;
     userLabel.textContent = profile.nome + ' · ' + profile.papel;
@@ -4371,8 +4377,10 @@ function initAuthUi() {
     login.hidden = true;
     shell.hidden = false;
     document.documentElement.classList.remove('auth-configured');
+    var restaurarContexto = !!(opts && opts.restaurarContexto);
+    if (!restaurarContexto) clearRemoteContext();
     if (typeof window.mostrarTelaProjetos === 'function') {
-      window.mostrarTelaProjetos();
+      window.mostrarTelaProjetos({ restaurarContexto: restaurarContexto });
     }
   }
 
@@ -4383,10 +4391,10 @@ function initAuthUi() {
     });
   }
 
-  function loadProfile() {
+  function loadProfile(opts) {
     return supabase.perfil().then(function (profile) {
       if (!profile) return rejectMissingProfile();
-      enterApp(profile);
+      enterApp(profile, opts);
     });
   }
 
@@ -4411,7 +4419,10 @@ function initAuthUi() {
     showError('');
     submit.textContent = 'Entrando…';
     submit.disabled = true;
-    supabase.entrar(email.value, password.value).then(loadProfile).catch(function (err) {
+    supabase.entrar(email.value, password.value).then(function () {
+      clearRemoteContext();
+      return loadProfile({ restaurarContexto: false });
+    }).catch(function (err) {
       if (err && err.status === 404) return rejectMissingProfile();
       displayAuthError(err);
     }).finally(function () {
@@ -4421,6 +4432,7 @@ function initAuthUi() {
     });
   });
   document.getElementById('btn-logout').addEventListener('click', function () {
+    clearRemoteContext();
     supabase.sair().then(function () {
       showLogin();
       showError('');
@@ -4430,7 +4442,7 @@ function initAuthUi() {
 
   supabase.sessaoAtual().then(function (session) {
     if (!session) return;
-    return loadProfile();
+    return loadProfile({ restaurarContexto: true });
   }).catch(displayAuthError);
 }
 
@@ -4639,8 +4651,9 @@ function initApp() {
       resultCount + '<div class="project-list">' + cards + '</div>';
   }
 
-  function carregarObras() {
+  function carregarObras(opts) {
     if (!supabase) return;
+    var allowRestore = !!(opts && opts.restaurarContexto);
     setProjectsError('');
     remoteProjectUi.loading = true;
     remoteProjectUi.loadError = '';
@@ -4664,7 +4677,7 @@ function initApp() {
           : [];
       }
       renderProjects();
-      if (typeof sessionStorage !== 'undefined') {
+      if (allowRestore && typeof sessionStorage !== 'undefined') {
         try {
           var context = JSON.parse(sessionStorage.getItem('czz-gestao:obra-remota-contexto') || 'null');
           if (context && context.obra_id && !state.model) {
@@ -4684,8 +4697,12 @@ function initApp() {
     });
   }
 
-  function mostrarTelaProjetos() {
+  function mostrarTelaProjetos(opts) {
     if (!supabase) return;
+    var allowRestore = !!(opts && opts.restaurarContexto);
+    if (!allowRestore && typeof sessionStorage !== 'undefined') {
+      try { sessionStorage.removeItem('czz-gestao:obra-remota-contexto'); } catch (err) {}
+    }
     remoteProjectUi.view = 'ativos';
     remoteProjectUi.expandedId = null;
     if (projectsScreen) projectsScreen.hidden = false;
@@ -4695,7 +4712,7 @@ function initApp() {
     var remoteBackApp = el('remote-project-toolbar-context');
     if (remoteBack) remoteBack.hidden = true;
     if (remoteBackApp) remoteBackApp.hidden = true;
-    carregarObras();
+    carregarObras({ restaurarContexto: allowRestore });
   }
   if (typeof window !== 'undefined') window.mostrarTelaProjetos = mostrarTelaProjetos;
 
@@ -4854,6 +4871,7 @@ function initApp() {
       renderSyncStatus();
       return supabase.baixarObraCompleta(obraId).then(function (remote) {
         state.entries = syncEstadoObra(obraId, remote);
+        syncFromAtividades();
         render();
         return true;
       });
@@ -5189,10 +5207,10 @@ function initApp() {
   var remoteBackImport = el('btn-back-projects-import');
   var remoteBackApp = el('btn-back-projects');
   if (remoteBackImport) {
-    remoteBackImport.addEventListener('click', mostrarTelaProjetos);
+    remoteBackImport.addEventListener('click', function () { mostrarTelaProjetos(); });
   }
   if (remoteBackApp) {
-    remoteBackApp.addEventListener('click', mostrarTelaProjetos);
+    remoteBackApp.addEventListener('click', function () { mostrarTelaProjetos(); });
   }
   var syncRetry = el('remote-sync-retry');
   if (syncRetry) {
@@ -6155,6 +6173,7 @@ if (typeof module !== 'undefined' && module.exports) {
     okrProgress: okrProgress,
     renderOkrStrip: renderOkrStrip,
     getWeek: getWeek,
+    weekKeyOf: weekKeyOf,
     efetivoTotals: efetivoTotals,
     setEfetivoTotal: setEfetivoTotal,
     EFETIVO_AJUSTE_NOME: EFETIVO_AJUSTE_NOME,
