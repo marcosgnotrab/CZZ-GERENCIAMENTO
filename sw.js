@@ -8,7 +8,7 @@
  *
  * Para forçar atualização geral, suba CACHE_VERSION.
  */
-var CACHE_VERSION = 'czz-gestao-v2-20261220-auth-20261225-abrir-projeto-20261225-20261226-f3a-20261226-sem-cronograma-20261227-voltar-login-20261228-fusao-curva';
+var CACHE_VERSION = 'czz-gestao-v2-20261220-auth-20261225-abrir-projeto-20261225-20261226-f3a-20261226-sem-cronograma-20261227-voltar-login-20261228-fusao-curva-20261228-usuarios';
 var APP_FILES = [
   './',
   './index.html',

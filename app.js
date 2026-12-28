@@ -4184,6 +4184,193 @@ function pode(acao) {
     permissoes[acao].indexOf(usuario.papel) !== -1;
 }
 
+var PAPEL_ORDEM = { mestre: 0, gestor: 1, operador: 2, consulta: 3 };
+var PAPEL_ROTULOS = {
+  mestre: 'Mestre',
+  gestor: 'Gestor',
+  operador: 'Operador',
+  consulta: 'Consulta'
+};
+
+function papelPorExtenso(papel) {
+  return Object.prototype.hasOwnProperty.call(PAPEL_ROTULOS, papel)
+    ? PAPEL_ROTULOS[papel]
+    : String(papel || '');
+}
+
+function ordenarPerfis(perfis) {
+  var lista = Array.isArray(perfis) ? perfis.slice() : [];
+  return lista.sort(function (a, b) {
+    var oa = Object.prototype.hasOwnProperty.call(PAPEL_ORDEM, a && a.papel)
+      ? PAPEL_ORDEM[a.papel] : 99;
+    var ob = Object.prototype.hasOwnProperty.call(PAPEL_ORDEM, b && b.papel)
+      ? PAPEL_ORDEM[b.papel] : 99;
+    if (oa !== ob) return oa - ob;
+    return String((a && a.nome) || '').localeCompare(String((b && b.nome) || ''), 'pt-BR');
+  });
+}
+
+function contarMestres(perfis) {
+  if (!Array.isArray(perfis)) return 0;
+  return perfis.filter(function (p) { return p && p.papel === 'mestre'; }).length;
+}
+
+function usuarioPrecisaVinculo(papel) {
+  return papel === 'operador' || papel === 'consulta';
+}
+
+function validarTrocaPapel(perfis, sessaoUsuarioId, alvoUsuarioId, novoPapel) {
+  if (!Object.prototype.hasOwnProperty.call(PAPEL_ROTULOS, novoPapel)) {
+    return { ok: false, codigo: 'papel-invalido', motivo: 'Papel inválido.' };
+  }
+  var lista = Array.isArray(perfis) ? perfis : [];
+  var alvo = lista.filter(function (p) {
+    return p && String(p.usuario_id) === String(alvoUsuarioId);
+  })[0];
+  if (!alvo) {
+    return { ok: false, codigo: 'nao-encontrado', motivo: 'Usuário não encontrado.' };
+  }
+  if (alvo.papel === novoPapel) {
+    return { ok: false, codigo: 'sem-alteracao', motivo: 'O usuário já possui esse papel.' };
+  }
+  if (String(alvoUsuarioId) === String(sessaoUsuarioId) &&
+      alvo.papel === 'mestre' && novoPapel !== 'mestre') {
+    return {
+      ok: false,
+      codigo: 'auto-rebaixamento',
+      motivo: 'Você não pode remover o próprio papel de Mestre.'
+    };
+  }
+  if (alvo.papel === 'mestre' && novoPapel !== 'mestre' && contarMestres(lista) <= 1) {
+    return {
+      ok: false,
+      codigo: 'ultimo-mestre',
+      motivo: 'Não é possível alterar o papel do único Mestre do sistema.'
+    };
+  }
+  return { ok: true };
+}
+
+function renderUsuariosHtml(perfis, vinculos, obras, sessaoUsuarioId, opts) {
+  if (!pode('gerenciar-usuarios')) return '';
+  opts = opts || {};
+  var ordenados = ordenarPerfis(perfis);
+  var ativas = ordenarObras(obrasAtivas(obras), 'nome');
+  var vinculosMap = {};
+  (Array.isArray(vinculos) ? vinculos : []).forEach(function (v) {
+    if (!v || !v.usuario_id || !v.obra_id) return;
+    vinculosMap[String(v.usuario_id) + '::' + String(v.obra_id)] = true;
+  });
+  var totalMestres = contarMestres(ordenados);
+  var papeisLista = ['mestre', 'gestor', 'operador', 'consulta'];
+  var body = '';
+
+  if (opts.loading) {
+    body = '<div class="projects-empty" role="status">Carregando usuários…</div>';
+  } else if (opts.loadError) {
+    body = '<div class="projects-empty"><p class="error">' + esc(opts.loadError) + '</p>' +
+      '<button type="button" class="btn-secondary" data-user-action="retry">Tentar de novo</button></div>';
+  } else if (!ordenados.length) {
+    body = '<div class="projects-empty"><p>Nenhum usuário cadastrado.</p></div>';
+  } else {
+    body = '<div class="user-list">' + ordenados.map(function (p) {
+      var uid = String(p.usuario_id || '');
+      var isSelf = sessaoUsuarioId !== null && sessaoUsuarioId !== undefined &&
+        uid === String(sessaoUsuarioId);
+      var isMestre = p.papel === 'mestre';
+      var isLastMestre = isMestre && totalMestres <= 1;
+      var roleLocked = isSelf && isMestre || isLastMestre;
+      var isSaving = opts.savingId && String(opts.savingId) === uid;
+      var papelLabel = papelPorExtenso(p.papel);
+      var roleClass = Object.prototype.hasOwnProperty.call(PAPEL_ROTULOS, p.papel)
+        ? 'papel-' + p.papel : 'papel-consulta';
+      var options = papeisLista.map(function (val) {
+        return '<option value="' + val + '"' + (p.papel === val ? ' selected' : '') + '>' +
+          PAPEL_ROTULOS[val] + '</option>';
+      }).join('');
+      var guardHint = '';
+      if (isSelf && isMestre) {
+        guardHint = '<p class="user-guard-hint">Você não pode remover o próprio papel de Mestre.</p>';
+      } else if (isLastMestre) {
+        guardHint = '<p class="user-guard-hint">Único Mestre do sistema — o papel não pode ser alterado.</p>';
+      }
+      var needsVinculo = usuarioPrecisaVinculo(p.papel);
+      var userLinksCount = ativas.filter(function (o) {
+        return !!vinculosMap[uid + '::' + String(o.id)];
+      }).length;
+      var expanded = needsVinculo && opts.expandedId && String(opts.expandedId) === uid;
+      var obraControl = needsVinculo
+        ? '<button type="button" class="btn-secondary" data-user-action="toggle-obras" data-user-id="' +
+            esc(uid) + '"' + (isSaving ? ' disabled' : '') + '>' +
+            (expanded ? 'Fechar obras' : 'Obras vinculadas (' + userLinksCount + ')') + '</button>'
+        : '<span class="user-all-obras">Acesso a todas as obras</span>';
+      var confirmBox = '';
+      if (opts.confirmacao && String(opts.confirmacao.usuario_id) === uid) {
+        confirmBox = '<div class="user-confirm" role="alertdialog" aria-label="Confirmar alteração de papel">' +
+          '<p>Alterar papel de <strong>' + esc(p.nome || uid) + '</strong> de <strong>' +
+          esc(papelPorExtenso(opts.confirmacao.de)) + '</strong> para <strong>' +
+          esc(papelPorExtenso(opts.confirmacao.para)) + '</strong>?</p>' +
+          '<div class="user-confirm-actions">' +
+          '<button type="button" class="btn-primary" data-user-action="confirm-role" data-user-id="' +
+          esc(uid) + '"' + (isSaving ? ' disabled' : '') + '>' +
+          (isSaving ? 'Salvando…' : 'Confirmar alteração') + '</button>' +
+          '<button type="button" class="btn-secondary" data-user-action="cancel-role" data-user-id="' +
+          esc(uid) + '"' + (isSaving ? ' disabled' : '') + '>Cancelar</button>' +
+          '</div></div>';
+      }
+      var obrasPanel = '';
+      if (expanded) {
+        var obrasHtml = ativas.length
+          ? '<div class="user-obras-list">' + ativas.map(function (obra) {
+            var oid = String(obra.id || '');
+            var checked = !!vinculosMap[uid + '::' + oid];
+            var titulo = esc(obra.projeto || 'Projeto sem nome');
+            var subtitulo = obra.obra ? ' · ' + esc(obra.obra) : '';
+            return '<label class="user-obra-option">' +
+              '<input type="checkbox" data-user-obra-toggle data-user-id="' + esc(uid) +
+              '" data-obra-id="' + esc(oid) + '"' +
+              (checked ? ' checked' : '') + (isSaving ? ' disabled' : '') + '>' +
+              '<span><strong>' + titulo + '</strong>' + subtitulo + '</span></label>';
+          }).join('') + '</div>'
+          : '<p class="muted">Nenhuma obra ativa cadastrada.</p>';
+        obrasPanel = '<div class="user-obras-panel"><h3>Obras ativas</h3>' + obrasHtml + '</div>';
+      }
+      return '<article class="user-card" data-user-card="' + esc(uid) + '">' +
+        '<div class="user-card-head"><div class="user-identity">' +
+        '<h2>' + esc(p.nome || uid) +
+        (isSelf ? ' <span class="user-self-badge">você</span>' : '') + '</h2>' +
+        '<p class="user-meta">ID: ' + esc(uid) + '</p>' +
+        '<span class="user-role-badge ' + roleClass + '">' + esc(papelLabel) + '</span>' +
+        '</div><div class="user-controls">' +
+        '<label class="user-role-label">Papel' +
+        '<select class="user-role-select" data-user-role-select data-user-id="' + esc(uid) + '"' +
+        ((roleLocked || isSaving) ? ' disabled' : '') +
+        ' aria-label="Papel de ' + esc(p.nome || uid) + '">' + options + '</select></label>' +
+        obraControl + '</div></div>' +
+        guardHint +
+        (isSaving && !confirmBox ? '<p class="user-saving" role="status">Salvando…</p>' : '') +
+        confirmBox + obrasPanel + '</article>';
+    }).join('') + '</div>';
+  }
+
+  var noticeHtml = opts.notice
+    ? '<p class="project-notice" role="status">' + esc(opts.notice) + '</p>'
+    : '';
+  var errorHtml = opts.actionError
+    ? '<p class="error" role="alert">' + esc(opts.actionError) + '</p>'
+    : '';
+  var countText = !opts.loading && !opts.loadError
+    ? ' · ' + ordenados.length
+    : '';
+
+  return '<div class="projects-head"><h1>Usuários' + countText + '</h1>' +
+    '<div class="projects-actions">' +
+    '<button type="button" class="btn-secondary" data-user-action="back">← Voltar</button>' +
+    '</div></div>' +
+    '<p class="users-rule">Operador e Consulta só veem as obras marcadas. Mestre e Gestor veem todas.</p>' +
+    errorHtml + noticeHtml + body;
+}
+
 function obrasAtivas(obras) {
   if (!Array.isArray(obras)) return [];
   return obras.filter(function (obra) { return obra.status !== 'arquivada'; });
@@ -4521,6 +4708,20 @@ function initApp() {
   var el = function (id) { return document.getElementById(id); };
   var projectsScreen = el('projects-screen');
   var projectsContent = el('projects-content');
+  var usersScreen = el('users-screen');
+  var usersContent = el('users-content');
+  var remoteUsersUi = {
+    perfis: [],
+    vinculos: [],
+    obras: [],
+    loading: false,
+    loadError: '',
+    actionError: '',
+    notice: '',
+    savingId: null,
+    expandedId: null,
+    confirmacao: null
+  };
   var remoteProjectUi = {
     view: 'ativos',
     search: '',
@@ -4668,6 +4869,9 @@ function initApp() {
     var novoButton = pode('criar-obra')
       ? '<button type="button" class="btn-primary" data-project-action="new">Novo Projeto</button>'
       : '';
+    var usuariosButton = pode('gerenciar-usuarios')
+      ? '<button type="button" class="btn-secondary" data-project-action="users">Usuários</button>'
+      : '';
     var resultCount = remoteProjectUi.search.trim()
       ? '<p class="project-result-count" role="status">' + filtered.length + ' resultados</p>'
       : '';
@@ -4681,6 +4885,7 @@ function initApp() {
     projectsContent.innerHTML =
       '<div class="projects-head"><h1>' + title + '</h1>' +
       '<div class="projects-actions">' +
+      usuariosButton +
       (viewArchived
         ? '<button type="button" class="btn-secondary" data-project-action="active-view">← Projetos</button>'
         : '<button type="button" class="btn-secondary" data-project-action="archived-view">Projetos Arquivados</button>') +
@@ -4753,6 +4958,7 @@ function initApp() {
     remoteProjectUi.view = 'ativos';
     remoteProjectUi.expandedId = null;
     if (projectsScreen) projectsScreen.hidden = false;
+    if (usersScreen) usersScreen.hidden = true;
     if (importScreen) importScreen.hidden = true;
     if (appScreen) appScreen.hidden = true;
     var remoteBack = el('remote-back-row');
@@ -4762,6 +4968,91 @@ function initApp() {
     carregarObras({ restaurarContexto: allowRestore });
   }
   if (typeof window !== 'undefined') window.mostrarTelaProjetos = mostrarTelaProjetos;
+
+  function sessaoUsuarioIdAtual() {
+    var usuario = (typeof window !== 'undefined' && window.USUARIO_ATUAL) || USUARIO_ATUAL;
+    return usuario && usuario.usuario_id ? String(usuario.usuario_id) : null;
+  }
+
+  function renderUsuarios() {
+    if (!usersContent) return;
+    if (!pode('gerenciar-usuarios')) {
+      usersContent.innerHTML = '';
+      if (usersScreen) usersScreen.hidden = true;
+      return;
+    }
+    usersContent.innerHTML = renderUsuariosHtml(
+      remoteUsersUi.perfis,
+      remoteUsersUi.vinculos,
+      remoteUsersUi.obras,
+      sessaoUsuarioIdAtual(),
+      {
+        loading: remoteUsersUi.loading,
+        loadError: remoteUsersUi.loadError,
+        actionError: remoteUsersUi.actionError,
+        notice: remoteUsersUi.notice,
+        savingId: remoteUsersUi.savingId,
+        expandedId: remoteUsersUi.expandedId,
+        confirmacao: remoteUsersUi.confirmacao
+      }
+    );
+  }
+
+  function carregarUsuarios(opts) {
+    if (!supabase || !pode('gerenciar-usuarios')) {
+      renderUsuarios();
+      return Promise.resolve();
+    }
+    var silent = !!(opts && opts.silent);
+    if (!silent) {
+      remoteUsersUi.loading = true;
+      remoteUsersUi.loadError = '';
+      renderUsuarios();
+    }
+    var obrasPromise = Promise.all([
+      supabase.listarObras('ativa'),
+      supabase.listarObras('pausada'),
+      supabase.listarObras('concluida')
+    ]).then(function (grupos) {
+      return obrasAtivas((grupos[0] || []).concat(grupos[1] || [], grupos[2] || []));
+    });
+    return Promise.all([
+      supabase.listarPerfis(),
+      supabase.listarVinculos(),
+      obrasPromise
+    ]).then(function (resultado) {
+      remoteUsersUi.loading = false;
+      remoteUsersUi.loadError = '';
+      remoteUsersUi.perfis = Array.isArray(resultado[0]) ? resultado[0] : [];
+      remoteUsersUi.vinculos = Array.isArray(resultado[1]) ? resultado[1] : [];
+      remoteUsersUi.obras = Array.isArray(resultado[2]) ? resultado[2] : [];
+      renderUsuarios();
+    }).catch(function (err) {
+      remoteUsersUi.loading = false;
+      remoteUsersUi.loadError = err && err.message
+        ? err.message
+        : 'Não foi possível carregar os usuários. Verifique sua conexão.';
+      renderUsuarios();
+    });
+  }
+
+  function mostrarTelaUsuarios() {
+    if (!supabase || !pode('gerenciar-usuarios')) {
+      if (usersContent) usersContent.innerHTML = '';
+      if (usersScreen) usersScreen.hidden = true;
+      return;
+    }
+    remoteUsersUi.actionError = '';
+    remoteUsersUi.notice = '';
+    remoteUsersUi.confirmacao = null;
+    remoteUsersUi.savingId = null;
+    if (projectsScreen) projectsScreen.hidden = true;
+    if (importScreen) importScreen.hidden = true;
+    if (appScreen) appScreen.hidden = true;
+    if (usersScreen) usersScreen.hidden = false;
+    carregarUsuarios();
+  }
+  if (typeof window !== 'undefined') window.mostrarTelaUsuarios = mostrarTelaUsuarios;
 
   function readNewProjectForm() {
     return {
@@ -5115,6 +5406,11 @@ function initApp() {
         carregarObras();
         return;
       }
+      if (action === 'users') {
+        if (!pode('gerenciar-usuarios')) return;
+        mostrarTelaUsuarios();
+        return;
+      }
       if (action === 'undo' && remoteProjectUi.notice) {
         var undo = remoteProjectUi.notice;
         supabase.atualizarObra(undo.id, { status: undo.status }).then(function () {
@@ -5239,6 +5535,163 @@ function initApp() {
       if (ev.target.getAttribute('data-project-sort') !== null) {
         remoteProjectUi.sort = ev.target.value;
         renderProjects();
+      }
+    });
+  }
+
+  if (usersContent) {
+    usersContent.addEventListener('click', function (ev) {
+      var button = ev.target.closest ? ev.target.closest('[data-user-action]') : null;
+      if (!button) return;
+      var action = button.getAttribute('data-user-action');
+      var uid = button.getAttribute('data-user-id');
+      if (action === 'back') {
+        mostrarTelaProjetos();
+        return;
+      }
+      if (!pode('gerenciar-usuarios')) {
+        renderUsuarios();
+        return;
+      }
+      if (action === 'retry') {
+        remoteUsersUi.actionError = '';
+        remoteUsersUi.notice = '';
+        carregarUsuarios();
+        return;
+      }
+      if (action === 'toggle-obras') {
+        remoteUsersUi.expandedId = remoteUsersUi.expandedId === uid ? null : uid;
+        remoteUsersUi.actionError = '';
+        renderUsuarios();
+        return;
+      }
+      if (action === 'cancel-role') {
+        remoteUsersUi.confirmacao = null;
+        remoteUsersUi.actionError = '';
+        renderUsuarios();
+        return;
+      }
+      if (action === 'confirm-role' && remoteUsersUi.confirmacao) {
+        var conf = remoteUsersUi.confirmacao;
+        var check = validarTrocaPapel(
+          remoteUsersUi.perfis,
+          sessaoUsuarioIdAtual(),
+          conf.usuario_id,
+          conf.para
+        );
+        if (!check.ok) {
+          remoteUsersUi.confirmacao = null;
+          remoteUsersUi.actionError = check.motivo;
+          remoteUsersUi.notice = '';
+          renderUsuarios();
+          return;
+        }
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          remoteUsersUi.confirmacao = null;
+          remoteUsersUi.actionError = 'Sem conexão com a internet. Nenhuma alteração foi salva.';
+          remoteUsersUi.notice = '';
+          renderUsuarios();
+          return;
+        }
+        remoteUsersUi.savingId = conf.usuario_id;
+        remoteUsersUi.actionError = '';
+        remoteUsersUi.notice = '';
+        renderUsuarios();
+        supabase.atualizarPapel(conf.usuario_id, conf.para).then(function () {
+          remoteUsersUi.savingId = null;
+          remoteUsersUi.confirmacao = null;
+          if (!usuarioPrecisaVinculo(conf.para) && remoteUsersUi.expandedId === conf.usuario_id) {
+            remoteUsersUi.expandedId = null;
+          }
+          remoteUsersUi.notice = 'Papel atualizado.';
+          return carregarUsuarios({ silent: true });
+        }).catch(function (err) {
+          remoteUsersUi.savingId = null;
+          remoteUsersUi.confirmacao = null;
+          remoteUsersUi.actionError = err && err.message
+            ? err.message
+            : 'Não foi possível atualizar o papel. Verifique sua conexão e tente novamente.';
+          remoteUsersUi.notice = '';
+          renderUsuarios();
+        });
+      }
+    });
+    usersContent.addEventListener('change', function (ev) {
+      var target = ev.target;
+      if (!target || !target.getAttribute) return;
+      if (!pode('gerenciar-usuarios')) {
+        renderUsuarios();
+        return;
+      }
+      if (target.getAttribute('data-user-role-select') !== null) {
+        var uid = target.getAttribute('data-user-id');
+        var novoPapel = target.value;
+        var alvo = remoteUsersUi.perfis.filter(function (p) {
+          return String(p.usuario_id) === String(uid);
+        })[0];
+        if (!alvo) {
+          renderUsuarios();
+          return;
+        }
+        var validacao = validarTrocaPapel(
+          remoteUsersUi.perfis,
+          sessaoUsuarioIdAtual(),
+          uid,
+          novoPapel
+        );
+        if (!validacao.ok) {
+          remoteUsersUi.confirmacao = null;
+          remoteUsersUi.actionError = validacao.codigo === 'sem-alteracao' ? '' : validacao.motivo;
+          remoteUsersUi.notice = '';
+          renderUsuarios();
+          return;
+        }
+        remoteUsersUi.actionError = '';
+        remoteUsersUi.notice = '';
+        remoteUsersUi.confirmacao = {
+          usuario_id: uid,
+          de: alvo.papel,
+          para: novoPapel
+        };
+        renderUsuarios();
+        return;
+      }
+      if (target.getAttribute('data-user-obra-toggle') !== null) {
+        var vUid = target.getAttribute('data-user-id');
+        var vOid = target.getAttribute('data-obra-id');
+        var vAlvo = remoteUsersUi.perfis.filter(function (p) {
+          return String(p.usuario_id) === String(vUid);
+        })[0];
+        if (!vAlvo || !usuarioPrecisaVinculo(vAlvo.papel)) {
+          renderUsuarios();
+          return;
+        }
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          remoteUsersUi.actionError = 'Sem conexão com a internet. Nenhuma alteração foi salva.';
+          remoteUsersUi.notice = '';
+          renderUsuarios();
+          return;
+        }
+        var marcar = !!target.checked;
+        remoteUsersUi.savingId = vUid;
+        remoteUsersUi.actionError = '';
+        remoteUsersUi.notice = '';
+        renderUsuarios();
+        var op = marcar
+          ? supabase.vincularObra(vUid, vOid)
+          : supabase.desvincularObra(vUid, vOid);
+        op.then(function () {
+          remoteUsersUi.savingId = null;
+          remoteUsersUi.notice = marcar ? 'Vínculo salvo.' : 'Vínculo removido.';
+          return carregarUsuarios({ silent: true });
+        }).catch(function (err) {
+          remoteUsersUi.savingId = null;
+          remoteUsersUi.actionError = err && err.message
+            ? err.message
+            : 'Não foi possível salvar o vínculo. Verifique sua conexão e tente novamente.';
+          remoteUsersUi.notice = '';
+          renderUsuarios();
+        });
       }
     });
   }
@@ -6154,6 +6607,13 @@ if (typeof document !== 'undefined') {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     pode: pode,
+    PAPEL_ROTULOS: PAPEL_ROTULOS,
+    papelPorExtenso: papelPorExtenso,
+    ordenarPerfis: ordenarPerfis,
+    contarMestres: contarMestres,
+    usuarioPrecisaVinculo: usuarioPrecisaVinculo,
+    validarTrocaPapel: validarTrocaPapel,
+    renderUsuariosHtml: renderUsuariosHtml,
     obrasAtivas: obrasAtivas,
     filtrarObras: filtrarObras,
     ordenarObras: ordenarObras,

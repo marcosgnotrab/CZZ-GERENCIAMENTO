@@ -152,6 +152,94 @@
         });
       });
     },
+    listarPerfis: function () {
+      return authorizedSession().then(function (session) {
+        var url = baseUrl + '/rest/v1/perfis?select=usuario_id,nome,papel';
+        return request(url, {
+          method: 'GET',
+          headers: remoteHeaders(session)
+        }).then(function (rows) {
+          if (!Array.isArray(rows)) {
+            throw new Error('Resposta inválida ao listar usuários.');
+          }
+          return rows.map(function (row) {
+            return {
+              usuario_id: row.usuario_id,
+              nome: row.nome,
+              papel: row.papel
+            };
+          });
+        });
+      });
+    },
+    atualizarPapel: function (usuarioId, papel) {
+      return authorizedSession().then(function (session) {
+        var id = String(usuarioId || '').trim();
+        var allowed = ['mestre', 'gestor', 'operador', 'consulta'];
+        if (!id) throw new Error('Usuário não informado.');
+        if (allowed.indexOf(papel) === -1) throw new Error('Papel inválido.');
+        var headers = remoteHeaders(session);
+        headers.Prefer = 'return=representation';
+        var url = baseUrl + '/rest/v1/perfis?usuario_id=eq.' + encodeURIComponent(id);
+        return request(url, {
+          method: 'PATCH',
+          headers: headers,
+          body: JSON.stringify({ papel: papel })
+        }).then(function (rows) {
+          if (Array.isArray(rows)) {
+            if (!rows.length) {
+              throw new Error('Não foi possível atualizar o papel (nenhum registro alterado).');
+            }
+            return rows[0];
+          }
+          return rows;
+        });
+      });
+    },
+    listarVinculos: function () {
+      return authorizedSession().then(function (session) {
+        var url = baseUrl + '/rest/v1/usuarios_obras?select=usuario_id,obra_id';
+        return request(url, {
+          method: 'GET',
+          headers: remoteHeaders(session)
+        }).then(function (rows) {
+          if (!Array.isArray(rows)) {
+            throw new Error('Resposta inválida ao listar vínculos.');
+          }
+          return rows;
+        });
+      });
+    },
+    vincularObra: function (usuarioId, obraId) {
+      return authorizedSession().then(function (session) {
+        var uid = String(usuarioId || '').trim();
+        var oid = String(obraId || '').trim();
+        if (!uid || !oid) throw new Error('Usuário ou obra não informados.');
+        var headers = remoteHeaders(session);
+        headers.Prefer = 'return=representation';
+        return request(baseUrl + '/rest/v1/usuarios_obras', {
+          method: 'POST',
+          headers: headers,
+          body: JSON.stringify({ usuario_id: uid, obra_id: oid })
+        }).then(function (rows) {
+          if (Array.isArray(rows)) return rows[0] || { usuario_id: uid, obra_id: oid };
+          return rows || { usuario_id: uid, obra_id: oid };
+        });
+      });
+    },
+    desvincularObra: function (usuarioId, obraId) {
+      return authorizedSession().then(function (session) {
+        var uid = String(usuarioId || '').trim();
+        var oid = String(obraId || '').trim();
+        if (!uid || !oid) throw new Error('Usuário ou obra não informados.');
+        var url = baseUrl + '/rest/v1/usuarios_obras?usuario_id=eq.' +
+          encodeURIComponent(uid) + '&obra_id=eq.' + encodeURIComponent(oid);
+        return request(url, {
+          method: 'DELETE',
+          headers: remoteHeaders(session)
+        }).then(function () { return true; });
+      });
+    },
     listarObras: function (status) {
       return sessaoAtual().then(function (session) {
         if (!session || !session.access_token) {
