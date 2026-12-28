@@ -34,3 +34,5 @@ jobs:
         run: node test/test-sem-cronograma.js
       - name: Rodar suíte Fusão Curva S + Previsto × Realizado (issue #44)
         run: node test/test-fusao-curva.js
+      - name: Rodar suíte Gestão de Usuários (issue #46)
+        run: node test/test-usuarios.js
