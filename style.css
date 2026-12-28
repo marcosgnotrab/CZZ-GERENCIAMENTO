@@ -640,13 +640,17 @@ table.quinzenal td.q-track-cell, table.quinzenal th.q-track-cell { min-width: 42
   border-left: 2px dashed #b9b2a4; }
 .q-res { font-size: 12.5px; min-width: 150px; }
 
+.curva-resumo { margin: 12px 0 18px; }
+.curva-section-dev { margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--borda); }
+.curva-section-dev > h2 { margin-top: 0; }
+.curva-reprog-editor { margin-top: 22px; }
 /* Impressão: a One Page é o relatório semanal de 1 página */
 @media print {
   header.topbar, .toolbar, .tabs, footer, .no-print, .op-editor { display: none !important; }
   body { background: #fff; }
   main { max-width: none; padding: 0; }
   #import-screen { display: none !important; }
-  #view-painel, #view-cronograma, #view-curvas, #view-desvios,
+  #view-painel, #view-cronograma, #view-curvas,
   #view-pendencias, #view-histogramas, #view-quinzenal, #view-diario { display: none !important; }
   #view-onepage { display: block !important; }
   .onepage h3 { margin-top: 12px; }

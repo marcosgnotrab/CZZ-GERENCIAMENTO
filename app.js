@@ -1240,8 +1240,8 @@ function buildCurveData(model, metrics, reprog) {
  * linhas lançadas pelo usuário, por semana — Disciplina/Frente, % Prev. e
  * % Real editáveis; Desvio (Real − Prev, em p.p.) e Farol (regra PS) são
  * CALCULADOS, nunca digitados. É coisa distinta da análise calculada por
- * disciplina a partir do cronograma (disciplineRows, aba Previsto ×
- * Realizado e Desvio), que continua automática — fontes diferentes, sem
+ * disciplina a partir do cronograma (disciplineRows, aba Curva S e Previsto ×
+ * Realizado), que continua automática — fontes diferentes, sem
  * duplicar. */
 function emptyResumoDiscRow() {
   return { disciplina: '', prev: '', real: '', acao: '' };
@@ -2739,7 +2739,7 @@ function renderAtividadesEditor(entries, model, metrics, opts) {
     '</summary>' +
     '<p class="muted">Fonte única de atividades (importadas XML/XER ou cadastradas por campos). ' +
     'Início e término são opcionais; ao informá-los junto com o peso preponderado (horas na importação), ' +
-    'o Previsto × Realizado, a Curva S completa e a Programação Quinzenal passam a usar estes dados. ' +
+    'a aba Curva S e Previsto × Realizado e a Programação Quinzenal passam a usar estes dados. ' +
     'O campo "% Real (sem.)" grava o avanço na semana de ' + fmtDate(isoToDate(wk)) + '.</p>' +
     '<div class="table-wrap"><table class="schedule atividades-table"><thead><tr>' +
     '<th>Código</th><th>Descrição</th><th>Resumo (pai)</th><th>Unid.</th>' +
@@ -3106,7 +3106,7 @@ function renderOnePage(model, metrics, entries) {
   // Bloco 8 — Resumo por disciplina (MANUAL: resumo curado do relatório,
   // lançado por semana; Desvio e Farol calculados. A análise calculada por
   // disciplina a partir do cronograma — com o gatilho ≤ −2 p.p. → PLANO DE
-  // AÇÃO — fica na aba Previsto × Realizado e Desvio, sem duplicar fonte.)
+  // AÇÃO — fica na aba Curva S e Previsto × Realizado, sem duplicar fonte.)
   var discManual = week.resumoDisc.map(function (r, i) {
     var c = resumoDiscComputed(r);
     return '<tr><td>' +
@@ -3134,7 +3134,7 @@ function renderOnePage(model, metrics, entries) {
     '<p class="no-print"><button type="button" class="btn-secondary" data-action="add-disc">' +
     'Adicionar linha</button> <span class="muted">Resumo curado da semana (lançamento manual): ' +
     'desvio e farol são calculados. A análise por disciplina calculada do cronograma está na aba ' +
-    'Previsto × Realizado e Desvio.</span></p>';
+    'Curva S e Previsto × Realizado.</span></p>';
 
   // Blocos 9 + 10 — Pontos de atenção e Plano de ação (resumo)
   var lateActs = m.leaves.filter(function (a) {
@@ -3392,14 +3392,30 @@ function renderOnePage(model, metrics, entries) {
   return h;
 }
 
-/* ==================== Aba Curva S ==================== */
-function renderCurveTab(model, metrics, entries) {
+/* ==================== Aba Curva S e Previsto × Realizado ==================== */
+function normalizeTab(tab) {
+  return tab === 'desvios' ? 'curvas' : tab;
+}
+function renderCurveSummaryStrip(items) {
+  var h = '<div class="cards curva-resumo" role="region" aria-label="Resumo de avanço físico">';
+  items.forEach(function (it) {
+    h += '<div class="card"><span class="card-title">' + esc(it.title) + '</span>' +
+      '<span class="card-value">' + it.value + '</span>' +
+      (it.note ? '<small>' + it.note + '</small>' : '') +
+      (it.chip ? '<div class="op-farol">' + it.chip + '</div>' : '') +
+      '</div>';
+  });
+  return h + '</div>';
+}
+function renderCurveTab(model, metrics, entries, devFilter) {
   var m = metrics, e = entries || emptyEntries();
   var baselineId = e.baselineVigenteId || '';
   var data = (model && m) ? buildCurveData(model, m, e.reprog) : [];
   if (!data.length) {
     var realizedPts = buildRealizedOnlyCurve(e);
     if (realizedPts.length) {
+      var lastReal = realizedPts[realizedPts.length - 1].realized;
+      var realVal = (m && m.realPct !== null && m.realPct !== undefined) ? m.realPct : lastReal;
       var rRows = realizedPts.map(function (p, i) {
         var pr = (i > 0 && p.realized !== null && realizedPts[i - 1].realized !== null)
           ? p.realized - realizedPts[i - 1].realized : null;
@@ -3407,31 +3423,51 @@ function renderCurveTab(model, metrics, entries) {
           '<td class="num">—</td><td class="num">' + fmtPct(p.realized) + '</td>' +
           '<td class="num">—</td><td class="num">' + fmtPct(pr) + '</td></tr>';
       }).join('');
-      return '<h2>Curva S — somente realizado</h2>' +
-        '<p class="curve-partial-note" role="status"><strong>Previsto indisponível:</strong> nenhuma atividade datada foi encontrada. ' +
+      return '<h2>Curva S e Previsto × Realizado</h2>' +
+        renderCurveSummaryStrip([
+          { title: 'Previsto acum.', value: fmtPct(null), note: 'sem atividades datadas' },
+          { title: 'Realizado acum.', value: fmtPct(realVal), note: 'somente realizado' },
+          { title: 'Desvio', value: fmtPP(null), note: 'previsto indisponível' },
+          { title: 'Aderência', value: fmtPct(null), note: 'previsto indisponível' }
+        ]) +
+        '<p class="curve-partial-note" role="status"><strong>Curva S — somente realizado. Previsto indisponível:</strong> nenhuma atividade datada foi encontrada. ' +
         'Exibindo o realizado acumulado a partir dos lançamentos semanais. ' +
         'Informe início e término nas atividades da obra (aba <strong>Cronograma</strong>) para habilitar o previsto e a curva completa.</p>' +
         renderCurveFull(null, null, e.reprog, { entries: e }) +
         '<h3>Dados da curva (acumulado)</h3><div class="table-wrap"><table class="schedule">' +
         '<thead><tr><th>Data</th><th class="num">Previsto acum.</th><th class="num">Reprogramado acum.</th>' +
         '<th class="num">Realizado acum.</th><th class="num">Previsto período</th>' +
-        '<th class="num">Realizado período</th></tr></thead><tbody>' + rRows + '</tbody></table></div>';
+        '<th class="num">Realizado período</th></tr></thead><tbody>' + rRows + '</tbody></table></div>' +
+        '<section class="curva-section-dev">' +
+        renderDeviationTab(model, m, e, devFilter) +
+        '</section>';
     }
     return '<div class="empty-state-panel" role="status">' +
-      '<h2>Curva S</h2>' +
+      '<h2>Curva S e Previsto × Realizado</h2>' +
       '<p>Sem atividades datadas nem lançamentos de avanço ainda.</p>' +
       '<p class="muted">Cadastre atividades na aba <strong>Cronograma</strong> (informando início e término para habilitar a curva prevista) ' +
       'ou lance percentuais semanais de realizado.</p>' +
-      '</div>';
+      '</div>' +
+      '<section class="curva-section-dev">' +
+      renderDeviationTab(model, m, e, devFilter) +
+      '</section>';
   }
   var disc = disciplineRows(model, m, e.reprog);
   var desvioReprog = (disc.reprogStatus !== null && m.realPct !== null)
     ? m.realPct - disc.reprogStatus : null;
-  var h = '<h2>Curva S — previsto (' + esc(baselineId || 'baseline') +
-    ') × reprogramado × realizado</h2>' +
-    '<p class="muted">Desvio contra a baseline (P0): <strong>' + fmtPP(m.deviationPP) + '</strong>' +
-    ' · Desvio contra o reprogramado: <strong>' + fmtPP(desvioReprog) + '</strong>' +
-    ' · Aderência: <strong>' + fmtPct(m.adherence) + '</strong></p>' +
+  var farolFis = farolFisico(m.realPct, m.plannedPct);
+  var h = '<h2>Curva S e Previsto × Realizado</h2>' +
+    renderCurveSummaryStrip([
+      { title: 'Previsto acum.', value: fmtPct(m.plannedPct),
+        note: 'baseline (' + esc(baselineId || 'baseline') + ')' },
+      { title: 'Realizado acum.', value: fmtPct(m.realPct),
+        note: m.statusDate ? 'status ' + fmtDate(m.statusDate) : '' },
+      { title: 'Desvio', value: fmtPP(m.deviationPP),
+        note: 'contra reprog.: ' + fmtPP(desvioReprog),
+        chip: farolFis ? farolChip(farolFis) : '' },
+      { title: 'Aderência', value: fmtPct(m.adherence),
+        note: 'realizado ÷ previsto' }
+    ]) +
     renderCurveFull(model, m, e.reprog, { baselineId: baselineId, entries: e });
   // Tabela DADOS (acumulados lançados → períodos calculados)
   var rows = data.map(function (p, i) {
@@ -3447,7 +3483,11 @@ function renderCurveTab(model, metrics, entries) {
     '<thead><tr><th>Data</th><th class="num">Previsto acum.</th><th class="num">Reprogramado acum.</th>' +
     '<th class="num">Realizado acum.</th><th class="num">Previsto período</th>' +
     '<th class="num">Realizado período</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
-  // Editor da reprogramação
+  // Seção Previsto × Realizado e Desvio (aba fundida)
+  h += '<section class="curva-section-dev">' +
+    renderDeviationTab(model, m, e, devFilter) +
+    '</section>';
+  // Editor da reprogramação (divulgação progressiva abaixo da leitura)
   var rp = generateReprogramPoints(model, m, e.reprog);
   var pointRows = data.map(function (p) {
     var iso = dateToISO(p.date);
@@ -3458,7 +3498,8 @@ function renderCurveTab(model, metrics, entries) {
       iso + '" value="' + (e.reprog.points[iso] !== undefined ? esc(e.reprog.points[iso]) : '') +
       '" placeholder="auto"></td></tr>';
   }).join('');
-  h += '<h3>Reprogramação</h3><div class="form-grid">' +
+  h += '<details class="op-editor curva-reprog-editor"><summary>Reprogramação da curva (editar término e pontos)</summary>' +
+    '<div class="form-grid">' +
     '<label>Término reprogramado<input type="date" data-bind="reprog.finishDate" value="' +
     esc(e.reprog.finishDate || '') + '"></label>' +
     '<div><button type="button" class="btn-secondary" data-action="gen-reprog">Usar a tendência como término</button> ' +
@@ -3467,11 +3508,12 @@ function renderCurveTab(model, metrics, entries) {
     'e avança até 100% no término reprogramado. Lançar um ponto substitui a geração naquela data.</p>' +
     (pointRows ? '<div class="table-wrap"><table class="schedule"><thead><tr><th>Data</th>' +
       '<th class="num">Gerado</th><th>Lançado (%)</th></tr></thead><tbody>' + pointRows +
-      '</tbody></table></div>' : '');
+      '</tbody></table></div>' : '') +
+    '</details>';
   return h;
 }
 
-/* ==================== Aba Previsto × Realizado e Desvio ==================== */
+/* ==================== Seção Previsto × Realizado e Desvio ==================== */
 function renderDeviationTab(model, metrics, entries, devFilter) {
   if (!model || !metrics || !metrics.leaves.length) {
     return '<div class="empty-state-panel" role="status">' +
@@ -3486,6 +3528,11 @@ function renderDeviationTab(model, metrics, entries, devFilter) {
   var h = '<h2>Previsto × Realizado e Desvio</h2>' +
     '<p class="muted">Dupla linha de base: desvio contra o P0 (baseline) e contra o reprogramado. ' +
     'Desvio ≤ −2 p.p. por disciplina exige <strong>PLANO DE AÇÃO</strong> (regra do Resumo).</p>';
+  if (!m.hasBaseline && !m.partialBaseline) {
+    h += '<p class="curve-partial-note" role="status"><strong>Previsto indisponível:</strong> ' +
+      'nenhuma atividade datada (com baseline ou datas planejadas) foi encontrada para calcular desvios. ' +
+      'Informe início e término na aba <strong>Cronograma</strong> para habilitar a comparação.</p>';
+  }
   var drows = disc.rows.map(function (r) {
     return '<tr' + (r.needsPlan ? ' class="row-late"' : '') + '><td>' + esc(r.name) + '</td>' +
       '<td class="num">' + fmtPct(r.planned) + '</td><td class="num">' + fmtPct(r.real) + '</td>' +
@@ -4458,7 +4505,7 @@ function decodeFileText(buffer) {
 
 function initApp() {
   initAuthUi();
-  var TABS = ['onepage', 'diario', 'painel', 'cronograma', 'curvas', 'desvios',
+  var TABS = ['onepage', 'diario', 'painel', 'cronograma', 'curvas',
     'pendencias', 'histogramas', 'quinzenal'];
   var state = {
     model: null, metrics: null,
@@ -4466,7 +4513,7 @@ function initApp() {
     tab: 'onepage',
     entries: null, projectKey: '',
     projetoForm: loadProjetoDraft(), editingProjeto: false,
-    devFilter: 'atrasadas', editorOpen: false,
+    devFilter: 'atrasadas', editorOpen: false, reprogEditorOpen: false,
     diarioDia: null, fotoDia: null,
     view: { search: '', statusFilter: 'todas', maxLevel: 0, collapsed: new Set(), qCollapsed: new Set() },
     detailUid: null
@@ -5353,10 +5400,15 @@ function initApp() {
   function render() {
     if (!state.entries && !state.model) return;
     ensureStatusDate();
+    state.tab = normalizeTab(state.tab);
     var vop = el('view-onepage');
     var ed = (vop && typeof vop.querySelector === 'function')
       ? vop.querySelector('.op-editor') : null;
     if (ed) state.editorOpen = ed.open;
+    var vc = el('view-curvas');
+    var red = (vc && typeof vc.querySelector === 'function')
+      ? vc.querySelector('.curva-reprog-editor') : null;
+    if (red) state.reprogEditorOpen = red.open;
     TABS.forEach(function (t) {
       var tabEl = el('tab-' + t);
       var viewEl = el('view-' + t);
@@ -5393,9 +5445,10 @@ function initApp() {
           });
         });
     } else if (state.tab === 'curvas') {
-      el('view-curvas').innerHTML = renderCurveTab(m, mt, e);
-    } else if (state.tab === 'desvios') {
-      el('view-desvios').innerHTML = renderDeviationTab(m, mt, e, state.devFilter);
+      el('view-curvas').innerHTML = renderCurveTab(m, mt, e, state.devFilter);
+      var red2 = (vc && typeof vc.querySelector === 'function')
+        ? vc.querySelector('.curva-reprog-editor') : null;
+      if (red2 && state.reprogEditorOpen) red2.open = true;
       var df = el('dev-filter');
       if (df) df.addEventListener('change', function () {
         state.devFilter = df.value; render();
@@ -6192,6 +6245,7 @@ if (typeof module !== 'undefined' && module.exports) {
     renderOnePage: renderOnePage,
     renderCurveFull: renderCurveFull,
     renderCurveTab: renderCurveTab,
+    normalizeTab: normalizeTab,
     renderAtividadesEditor: renderAtividadesEditor,
     renderBaselineManager: renderBaselineManager,
     renderDeviationTab: renderDeviationTab,

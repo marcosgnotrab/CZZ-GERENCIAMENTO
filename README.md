@@ -50,7 +50,7 @@ com as fórmulas fechadas na spec da Fase A (14/12/2026). Status do projeto: **p
 
 ## O que a Fase B faz (controle semanal — modelos Lyon/Santos Brasil)
 
-Ao importar, o app abre na **One Page**. São 9 abas:
+Ao importar, o app abre na **One Page**. São 8 abas:
 
 - **One Page (principal):** todos os dashboards em uma página, nos 16 blocos do estudo
   dos modelos: cabeçalho (projeto, contrato, semana, data), farol **PFM** (Matriz PFM da
@@ -65,7 +65,7 @@ Ao importar, o app abre na **One Page**. São 9 abas:
   tendência × real, farol de ±3 dias), resumo por disciplina (**tabela manual editável**
   da semana: disciplina/frente, % prev. e % real lançados, desvio e farol calculados pela
   regra PS e a coluna **Ação** — é o resumo curado do relatório, distinto da análise por
-  disciplina calculada do cronograma, que fica na aba de desvios), pontos de atenção, plano de
+  disciplina calculada do cronograma, que fica na aba Curva S e Previsto × Realizado), pontos de atenção, plano de
   ação (contadores), recursos da semana, clima/pluviometria, fotos (até 2), SSMA,
   programação dos próximos 15 dias (com farol de risco) e rodapé (elaborado por/revisão).
   O botão **Imprimir One Page** gera o relatório semanal de 1 página (a impressão mostra
@@ -85,18 +85,18 @@ Ao importar, o app abre na **One Page**. São 9 abas:
   C1–C13 e horas de paralisação), materiais recebidos, fotos do dia (até 4), fechamento
   do dia com adendos e a impressão da folha do RDO.
 - **Painel** e **Cronograma:** os da Fase A, sem mudança de comportamento.
-- **Curva S:** previsto (baseline/P0) × **reprogramado** × realizado, com barras do
-  período ao fundo e a tabela de dados (acumulados; o período é calculado). A série
-  reprogramada é a **dupla linha de base** da aba DADOS: por padrão, cola no realizado
-  até a data de status e avança até 100% no término reprogramado (campo editável, ou o
-  botão "Usar a tendência"); pontos lançados manualmente substituem a geração na data —
-  exatamente como na planilha, onde o reprogramado é digitado.
-- **Previsto × Realizado e Desvio:** por disciplina e por atividade, contra o P0 e contra
-  o reprogramado (este, por disciplina, via reescalonamento proporcional do projeto —
-  a série reprogramada do modelo é do projeto). Status pela fórmula das grades PS
-  (`OK / Adiantado / Atrasado`, faróis `#D9E1F2 / #00B050 / #FF0000`); causa do desvio no
-  catálogo **C1–C13**; disciplina com desvio **≤ −2 p.p.** ganha o selo **PLANO DE AÇÃO**
-  e o botão "criar ação" (regra da aba Resumo, refeita sem o `#REF!` da fonte).
+- **Curva S e Previsto × Realizado:** aba única que reúne, em ordem, a faixa-resumo
+  (previsto acum., realizado acum., desvio e aderência), a **Curva S** completa
+  (previsto/baseline P0 × **reprogramado** × realizado, com barras do período ao fundo),
+  a tabela de dados acumulados e a seção **Previsto × Realizado e Desvio** (por disciplina
+  e por atividade, contra o P0 e contra o reprogramado). A série reprogramada é a
+  **dupla linha de base** da aba DADOS: por padrão, cola no realizado até a data de status
+  e avança até 100% no término reprogramado (campo editável, ou o botão "Usar a tendência");
+  pontos lançados manualmente substituem a geração na data. Na seção de desvios, o status
+  segue a fórmula das grades PS (`OK / Adiantado / Atrasado`, faróis
+  `#D9E1F2 / #00B050 / #FF0000`), a causa usa o catálogo **C1–C13** e disciplina com
+  desvio **≤ −2 p.p.** ganha o selo **PLANO DE AÇÃO** e o botão "criar ação" (regra da aba
+  Resumo, refeita sem o `#REF!` da fonte).
 - **Pendências:** lista de pendências/restrições (tema, prazo, status, última anotação) e
   o **plano de ação** com o status automático da Base e Matriz (conclusão → Concluída;
   necessidade ≥ tendência → No prazo; senão Atrasada; override manual Cancelada/Rotina)
@@ -330,7 +330,7 @@ fotos no round-trip JSON e presença do manifest/SW/ícone e da folha do RDO.
 
 ## Arquivos
 
-- `index.html` — página (Etapa 1 + Etapa 2 de importação + 9 abas)
+- `index.html` — página (Etapa 1 + Etapa 2 de importação + 8 abas)
 - `style.css` — identidade Concretizze (verde do cubo, dourado, grafite)
 - `app.js` — parsers, cálculos e renderização (sem dependências)
 - `manifest.json`, `sw.js`, `icon.svg` — PWA básico (ver seção própria)
