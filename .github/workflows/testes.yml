@@ -32,3 +32,5 @@ jobs:
         run: node test/test-projetos.js
       - name: Rodar suíte Operar sem cronograma (issue #42)
         run: node test/test-sem-cronograma.js
+      - name: Rodar suíte Fusão Curva S + Previsto × Realizado (issue #44)
+        run: node test/test-fusao-curva.js

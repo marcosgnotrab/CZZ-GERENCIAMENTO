@@ -1,7 +1,7 @@
 /* Teste da issue #42 — Operar sem cronograma + atividades da obra por campos.
  * Executa o código de produção (../app.js) em Node:
  *  1. Com model = null, render() executa e a troca de abas marca hidden
- *     corretamente em todas as 9 abas, sem exceção (e estado vazio da
+ *     corretamente em todas as 8 abas, sem exceção (e estado vazio da
  *     One Page preservado).
  *  2. Diário salva e relê um dia completo sem modelo (renderDiarioTab sem
  *     referência a model + round-trip JSON/localStorage).
@@ -122,7 +122,7 @@ console.log('=== 1. model = null: render() e troca de abas sem exceção ===');
       env.elements['view-onepage'].innerHTML.includes('remote-empty-panel') &&
       env.elements['view-onepage'].innerHTML.includes('Importar cronograma'), true);
 
-    const tabs = ['onepage', 'diario', 'painel', 'cronograma', 'curvas', 'desvios',
+    const tabs = ['onepage', 'diario', 'painel', 'cronograma', 'curvas',
       'pendencias', 'histogramas', 'quinzenal'];
     tabs.forEach(function (activeTab) {
       env.elements['tab-' + activeTab]._handlers.click();
@@ -143,7 +143,7 @@ console.log('=== 1. model = null: render() e troca de abas sem exceção ===');
     check('Curva S sem dados mostra estado vazio',
       env.elements['view-curvas'].innerHTML.includes('Sem atividades datadas nem lançamentos'), true);
     check('Previsto × Realizado sem atividades mostra estado vazio',
-      env.elements['view-desvios'].innerHTML.includes('Nenhuma atividade cadastrada'), true);
+      env.elements['view-curvas'].innerHTML.includes('Nenhuma atividade cadastrada'), true);
     check('Quinzenal sem dados mostra estado vazio digno',
       env.elements['view-quinzenal'].innerHTML.includes('Nenhuma atividade datada nem item manual'), true);
     check('Histogramas sem dados mostra aviso vazio',
